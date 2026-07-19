@@ -1,6 +1,6 @@
 ---
-name: "Análisis crítico avanzado: desmonta argumentos, sesgos, exageraciones y verdades incómodas"
-description: "Prompt para analizar vídeos de opinión, negocio, IA, tecnología, economía o estrategia con mirada crítica y profundidad intelectual."
+name: "Análisis crítico avanzado"
+description: "Prompt para analizar vídeos de opinión, negocio, IA, tecnología, economía o estrategia con mirada crítica y profundidad intelectual. Desmonta argumentos, sesgos, exageraciones y verdades incómodas"
 output_filename_prefix: "resultado"
 temperature: 0.3
 ---
