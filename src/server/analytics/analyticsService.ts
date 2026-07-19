@@ -80,7 +80,6 @@ function buildRecord(item: HistoryItem, artifactType: AnalyticsRecord["artifactT
     month: monthKey(processedAt),
     transcriptLanguage: item.transcriptLanguage || null,
     transcriptSource: item.transcriptSource || null,
-    chunked: Boolean(item.aiRuns?.some((run) => run.operation === "chunk_summary")),
     totalTokens,
     inputTokens,
     outputTokens,

@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch, ApiError } from "../api/client";
 import type { ProcessJobResponse, ProcessResult } from "../api/types";
-import { formatPlainThousands } from "../utils/formatters";
 
 export type ProcessConfirmation = {
-  kind: "unknown-limits" | "chunking";
   title: string;
   message: string;
   primaryLabel: string;
-  chips?: string[];
 };
 
 type ProcessInput = {
@@ -57,15 +54,6 @@ function formatJobStatus(job: Pick<ProcessJobResponse, "step" | "detail">) {
   return job.detail ? `${job.step}: ${job.detail}` : job.step;
 }
 
-function extractTokenChips(message: string) {
-  const required = message.match(/Requiere ~(\d+)/i)?.[1];
-  const safeLimit = message.match(/l[ií]mite seguro es ~(\d+)/i)?.[1];
-  return [
-    required ? `Necesarios: ~${formatPlainThousands(required)} tok` : "",
-    safeLimit ? `Limite seguro: ~${formatPlainThousands(safeLimit)} tok` : ""
-  ].filter(Boolean);
-}
-
 export function useProcessJob({ onCompleted }: UseProcessJobInput = {}) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [status, setStatus] = useState("");
@@ -112,7 +100,7 @@ export function useProcessJob({ onCompleted }: UseProcessJobInput = {}) {
   }, []);
 
   const startProcess = useCallback(
-    async (input: ProcessInput, ignoreLimits = false) => {
+    async (input: ProcessInput, allowUnknownLimits = false) => {
       cancelActiveRequest();
       const controller = new AbortController();
       activeControllerRef.current = controller;
@@ -129,7 +117,7 @@ export function useProcessJob({ onCompleted }: UseProcessJobInput = {}) {
       try {
         const started = await apiFetch<ProcessJobResponse>("/api/process", {
           method: "POST",
-          json: { ...input, ignoreLimits },
+          json: { ...input, allowUnknownLimits },
           signal: controller.signal,
           timeoutMs: 15000
         });
@@ -156,24 +144,10 @@ export function useProcessJob({ onCompleted }: UseProcessJobInput = {}) {
           setIsProcessing(false);
           setStatus("Requiere confirmación");
           setPendingProcessConfirmation({
-            kind: "unknown-limits",
             title: "Limites de contexto desconocidos",
             message:
               "El modelo seleccionado no tiene limites de contexto registrados. Puedes continuar, pero el proceso podria fallar si la transcripcion es muy larga.",
             primaryLabel: "Continuar"
-          });
-          return;
-        }
-
-        if (err instanceof JobError && err.code === "TOKEN_LIMIT_EXCEEDED") {
-          setIsProcessing(false);
-          setStatus("Requiere confirmación");
-          setPendingProcessConfirmation({
-            kind: "chunking",
-            title: "Procesar con chunking",
-            message: `${err.message} CaptionFlow puede trocear la transcripcion en partes y generar un documento final a partir de ellas. En videos extremadamente largos tambien podria fallar.`,
-            primaryLabel: "Usar chunking",
-            chips: extractTokenChips(err.message)
           });
           return;
         }
@@ -194,7 +168,7 @@ export function useProcessJob({ onCompleted }: UseProcessJobInput = {}) {
     setStatus("Cancelado");
   }, []);
 
-  const confirmProcessWithChunking = useCallback(() => {
+  const confirmProcessWithUnknownLimits = useCallback(() => {
     const pendingInput = pendingInputRef.current;
     if (!pendingInput) return;
     setPendingProcessConfirmation(null);
@@ -203,7 +177,7 @@ export function useProcessJob({ onCompleted }: UseProcessJobInput = {}) {
 
   return {
     cancelProcessConfirmation,
-    confirmProcessWithChunking,
+    confirmProcessWithUnknownLimits,
     error,
     isProcessing,
     pendingProcessConfirmation,

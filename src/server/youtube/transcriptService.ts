@@ -56,12 +56,12 @@ async function runYtDlp(args: string[], cwd?: string): Promise<{ stdout: string;
     let stdout = "";
     let stderr = "";
 
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
+    child.stdout.on("data", (data) => {
+      stdout += data.toString();
     });
 
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
+    child.stderr.on("data", (data) => {
+      stderr += data.toString();
     });
 
     child.on("error", (error: NodeJS.ErrnoException) => {

@@ -16,7 +16,7 @@ La aplicacion no usa base de datos. Todo lo generado se guarda en una carpeta lo
 - Proveedores IA soportados: OpenAI, Google Gemini y Nano-GPT.
 - Seleccion de proveedor/modelo desde configuracion.
 - Filtro de modelos por contexto minimo.
-- Validacion de limites de contexto y chunking adaptativo para transcripciones largas.
+- Validacion preventiva de limites de contexto antes de enviar una transcripcion al modelo.
 - Historial local agrupado por video, con filtros por canal, mes, modelo y diagramas.
 - Vista de resultado con metadatos, uso de tokens, tiempos, prompt y transcripcion.
 - Exportacion de Markdown y PDF.
@@ -72,7 +72,6 @@ NANOGPT_API_KEY=
 # Opcional
 PORT=8787
 MAX_TRANSCRIPT_CHARS=60000
-CHUNK_SIZE_CHARS=22000
 ```
 
 `ACTIVE_PROVIDER` acepta:
@@ -135,7 +134,7 @@ npm test           # Tests unitarios
 npm run build      # Typecheck + build de cliente Vite
 ```
 
-`npm run build` puede mostrar avisos de chunks grandes por Mermaid/ECharts. Son avisos de empaquetado, no fallos de compilacion.
+`npm run build` puede mostrar avisos de paquetes grandes por Mermaid/ECharts. Son avisos de empaquetado, no fallos de compilacion.
 
 ## Estructura del proyecto
 
@@ -205,7 +204,7 @@ Estos archivos y carpetas estan ignorados por Git porque son datos locales o gen
 4. La API valida URL, proveedor, modelo, API key y limites de contexto.
 5. `yt-dlp` obtiene metadatos y subtitulos.
 6. Si ya existe cache para ese video, se reutiliza.
-7. Si la transcripcion supera el contexto seguro, se aplica chunking.
+7. Si la transcripcion supera el contexto seguro, el proceso se detiene antes de llamar al proveedor IA.
 8. El backend llama al proveedor IA seleccionado.
 9. El resultado se guarda como Markdown y `.meta.json`.
 10. Desde la UI puedes abrir, copiar, descargar Markdown/PDF, ver prompt, ver transcripcion o generar diagramas.
@@ -267,7 +266,7 @@ El historial se reconstruye leyendo los archivos guardados en disco. Permite:
 - Abrir resultados anteriores.
 - Descargar Markdown o PDF.
 - Ver prompt usado y transcripcion original.
-- Consultar metadatos de proveedor, modelo, tokens, duracion y chunking.
+- Consultar metadatos de proveedor, modelo, tokens y duracion.
 
 ## Analitica
 

@@ -109,7 +109,6 @@ export function ResultPreview({
           <span>Doc: {formatTokens(result.metadata.usageTotals.document.totalTokens, "tokens")}</span>
         ) : null}
         {result.metadata.usageTotals?.all.durationMs ? <span>Tiempo: {formatDurationMs(result.metadata.usageTotals.all.durationMs)}</span> : null}
-        {result.metadata.chunked ? <span>Procesado en {result.metadata.chunks} partes</span> : null}
       </div>
 
       <article className="markdown-preview">

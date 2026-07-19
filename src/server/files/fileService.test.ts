@@ -27,7 +27,7 @@ function run(patch: Partial<OperationRun>): OperationRun {
 test("aggregates document, diagram and transcript runs separately", () => {
   const totals = calculateUsageTotals([
     run({ operation: "yt_dlp_info", scope: "transcript", provider: null, model: null, inputTokens: 0, outputTokens: 0, totalTokens: 0, durationMs: 250 }),
-    run({ operation: "chunk_summary", scope: "document", inputTokens: 100, outputTokens: 20, totalTokens: 120, durationMs: 1000 }),
+    run({ operation: "document_generation", scope: "document", inputTokens: 100, outputTokens: 20, totalTokens: 120, durationMs: 1000 }),
     run({ operation: "document_generation", scope: "document", inputTokens: 80, outputTokens: 30, totalTokens: 110, durationMs: 2000 }),
     run({ operation: "diagram_generation", scope: "diagram", diagramType: "flowchart", inputTokens: 50, outputTokens: 10, totalTokens: 60, durationMs: 500 })
   ]);

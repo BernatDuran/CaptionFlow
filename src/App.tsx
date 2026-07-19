@@ -40,7 +40,7 @@ export function App() {
   const customPrompt = useCustomPrompt(prompts, selectedPrompt);
   const {
     cancelProcessConfirmation,
-    confirmProcessWithChunking,
+    confirmProcessWithUnknownLimits,
     error: processError,
     isProcessing,
     pendingProcessConfirmation,
@@ -212,7 +212,7 @@ export function App() {
       <ProcessConfirmationDialog
         confirmation={pendingProcessConfirmation}
         onCancel={cancelProcessConfirmation}
-        onConfirm={confirmProcessWithChunking}
+        onConfirm={confirmProcessWithUnknownLimits}
       />
 
       <ExistingDiagramConfirmDialog

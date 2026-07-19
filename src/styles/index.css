@@ -1,0 +1,10 @@
+@import "./tokens.css";
+@import "./base.css";
+@import "./layout.css";
+@import "./components.css";
+@import "./history.css";
+@import "./diagrams.css";
+@import "./result.css";
+@import "./settings.css";
+@import "./analytics.css";
+@import "./responsive.css";

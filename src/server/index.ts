@@ -65,7 +65,6 @@ app.get("/api/providers", async (_req, res) => {
     })),
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
-    adaptiveChunkingEnabled: settings.adaptiveChunkingEnabled,
     minimumModelContextTokens: settings.minimumModelContextTokens,
     outputRootDir: settings.outputRootDir,
     analyticsEnabled: settings.analyticsEnabled
@@ -154,7 +153,6 @@ app.post("/api/settings", async (req, res) => {
   const saved = await writeLocalSettings({
     activeProvider: body.activeProvider,
     selectedModels,
-    adaptiveChunkingEnabled: body.adaptiveChunkingEnabled,
     minimumModelContextTokens: body.minimumModelContextTokens,
     outputRootDir,
     analyticsEnabled: body.analyticsEnabled
@@ -176,7 +174,6 @@ app.post("/api/restart", async (_req, res) => {
     })),
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
-    adaptiveChunkingEnabled: settings.adaptiveChunkingEnabled,
     minimumModelContextTokens: settings.minimumModelContextTokens,
     outputRootDir: settings.outputRootDir,
     analyticsEnabled: settings.analyticsEnabled
@@ -221,12 +218,17 @@ app.delete("/api/analytics/dashboards/:id", async (req, res) => {
 });
 
 app.post("/api/process", async (req, res) => {
-  const { youtubeUrl, promptId, customPromptContent, ignoreLimits } = req.body as { youtubeUrl?: string; promptId?: string; customPromptContent?: string; ignoreLimits?: boolean };
+  const { youtubeUrl, promptId, customPromptContent, allowUnknownLimits } = req.body as {
+    youtubeUrl?: string;
+    promptId?: string;
+    customPromptContent?: string;
+    allowUnknownLimits?: boolean;
+  };
   if (!youtubeUrl || !promptId) {
     throw new AppError("VALIDATION_ERROR", "Indica una URL de YouTube y un tipo de procesamiento.", 400);
   }
 
-  const job = startProcessJob({ youtubeUrl, promptId, customPromptContent, ignoreLimits });
+  const job = startProcessJob({ youtubeUrl, promptId, customPromptContent, allowUnknownLimits });
   res.status(202).json({ jobId: job.id, status: job.status, step: job.step });
 });
 

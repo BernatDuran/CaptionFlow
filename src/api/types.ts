@@ -67,8 +67,6 @@ export type ProcessResult = {
     outputWords?: number;
     transcriptRef: string;
     transcriptSource: string;
-    chunked: boolean;
-    chunks: number;
     usageTotals?: UsageTotals;
     processedAt?: string;
   };
@@ -134,7 +132,6 @@ export type HistoryItem = {
 export type Settings = {
   activeProvider: ProviderId;
   selectedModels: Partial<Record<ProviderId, string>>;
-  adaptiveChunkingEnabled?: boolean;
   minimumModelContextTokens?: number;
   outputRootDir?: string;
   analyticsEnabled?: boolean;
@@ -144,7 +141,6 @@ export type ProvidersResponse = {
   providers: Provider[];
   activeProvider: ProviderId;
   selectedModels: Settings["selectedModels"];
-  adaptiveChunkingEnabled?: boolean;
   minimumModelContextTokens?: number;
   outputRootDir?: string;
   analyticsEnabled?: boolean;

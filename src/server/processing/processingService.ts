@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { generateText } from "../ai/aiClient";
-import { assertApiKey, getActiveProviderAndModel, getAdaptiveChunkSizeChars, getDynamicMaxTranscriptChars, getModelContextTokens, readLocalSettings } from "../config/configService";
+import { assertApiKey, getActiveProviderAndModel, getMaxTranscriptChars, getModelContextTokens, readLocalSettings } from "../config/configService";
 import { listModels } from "../config/modelService";
 import { calculateUsageTotals, saveResult, saveResultMetadata, saveCanonicalTranscript, timestampForFilename } from "../files/fileService";
 import { getPromptById } from "../prompts/promptService";
@@ -31,70 +31,46 @@ ${input.transcript}
 `;
 }
 
-function semanticSplitWithOverlap(text: string, chunkSize: number, overlapChars: number) {
-  const chunks: string[] = [];
-  let startIndex = 0;
-
-  while (startIndex < text.length) {
-    if (startIndex + chunkSize >= text.length) {
-      chunks.push(text.slice(startIndex));
-      break;
-    }
-
-    let endIndex = startIndex + chunkSize;
-    
-    const lastDoubleNewline = text.lastIndexOf("\n\n", endIndex);
-    const lastPeriod = text.lastIndexOf(". ", endIndex);
-
-    if (lastDoubleNewline > startIndex) {
-      endIndex = lastDoubleNewline + 2;
-    } else if (lastPeriod > startIndex) {
-      endIndex = lastPeriod + 2;
-    }
-
-    chunks.push(text.slice(startIndex, endIndex));
-
-    if (endIndex >= text.length) break;
-
-    let nextStart = Math.max(startIndex, endIndex - overlapChars);
-    
-    const nextStartPeriod = text.indexOf(". ", nextStart);
-    if (nextStartPeriod !== -1 && nextStartPeriod < endIndex) {
-      nextStart = nextStartPeriod + 2;
-    } else {
-       const nextStartNewline = text.indexOf("\n", nextStart);
-       if (nextStartNewline !== -1 && nextStartNewline < endIndex) {
-         nextStart = nextStartNewline + 1;
-       }
-    }
-    
-    startIndex = nextStart;
-  }
-  return chunks;
-}
-
-async function mapWithConcurrency<T, R>(items: T[], concurrency: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let currentIndex = 0;
-  
-  const worker = async () => {
-    while (currentIndex < items.length) {
-      const index = currentIndex++;
-      results[index] = await fn(items[index], index);
-    }
-  };
-  
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
-  await Promise.all(workers);
-  return results;
-}
-
 function countWords(text: string) {
   return text.trim().split(/\s+/).filter(Boolean).length;
 }
 
+const CHARS_PER_TOKEN_ESTIMATE = 4;
+const SAFE_CONTEXT_RATIO = 0.85;
+const RESERVED_OUTPUT_TOKENS = 2000;
+
+export function assertPromptFitsContext(input: {
+  prompt: string;
+  modelContextTokens: number | null;
+  allowUnknownLimits?: boolean;
+}) {
+  if (!input.modelContextTokens) {
+    if (!input.allowUnknownLimits) {
+      throw new AppError("UNKNOWN_LIMITS", "El modelo seleccionado no tiene limites de contexto registrados.", 400);
+    }
+
+    if (input.prompt.length > getMaxTranscriptChars()) {
+      throw new AppError(
+        "TRANSCRIPT_TOO_LONG",
+        "La transcripcion es demasiado larga para procesarla con un modelo sin limites de contexto registrados.",
+        400
+      );
+    }
+    return;
+  }
+
+  const estimatedInputTokens = Math.ceil(input.prompt.length / CHARS_PER_TOKEN_ESTIMATE);
+  const safeInputTokens = Math.max(0, Math.floor(input.modelContextTokens * SAFE_CONTEXT_RATIO) - RESERVED_OUTPUT_TOKENS);
+  if (estimatedInputTokens > safeInputTokens) {
+    throw new AppError(
+      "TOKEN_LIMIT_EXCEEDED",
+      `La transcripcion es demasiado larga para este modelo. La entrada requiere ~${estimatedInputTokens.toLocaleString("es")} tokens y el limite seguro es ~${safeInputTokens.toLocaleString("es")} tokens. Selecciona un modelo con mas contexto o un video mas corto.`,
+      400
+    );
+  }
+}
+
 function createAiRun(input: {
-  operation: "chunk_summary" | "document_generation";
   provider: ProviderId;
   model: string;
   promptId: string;
@@ -102,7 +78,7 @@ function createAiRun(input: {
 }): OperationRun {
   return {
     runId: randomUUID(),
-    operation: input.operation,
+    operation: "document_generation",
     scope: "document",
     provider: input.provider,
     model: input.model,
@@ -121,80 +97,13 @@ function createAiRun(input: {
   };
 }
 
-async function prepareTranscriptForPrompt(input: {
-  provider: ProviderId;
-  model: string;
+export async function processVideo(input: {
+  youtubeUrl: string;
   promptId: string;
-  instruction: string;
-  transcript: string;
-  temperature: number;
-  settings: Awaited<ReturnType<typeof readLocalSettings>>;
-  modelContextTokens?: number | null;
+  customPromptContent?: string;
+  allowUnknownLimits?: boolean;
   onProgress?: ProgressReporter;
 }) {
-  const modelContextTokensUsed = getModelContextTokens(input.provider, input.model, input.modelContextTokens);
-  const maxTranscriptChars = getDynamicMaxTranscriptChars(input.provider, input.model, modelContextTokensUsed);
-  if (input.transcript.length <= maxTranscriptChars) {
-    return {
-      transcriptForPrompt: input.transcript,
-      chunked: false,
-      chunks: 1,
-      runs: [] as OperationRun[],
-      chunkingStrategy: "none" as const,
-      chunkSizeChars: null,
-      chunkOverlapChars: null,
-      modelContextTokensUsed
-    };
-  }
-
-  const chunkSizeChars = getAdaptiveChunkSizeChars(input.settings, input.provider, input.model, input.modelContextTokens);
-  const chunkOverlapChars = Math.min(800, Math.floor(chunkSizeChars * 0.08));
-  const chunks = semanticSplitWithOverlap(input.transcript, chunkSizeChars, chunkOverlapChars);
-  const runs: OperationRun[] = [];
-
-  input.onProgress?.("Procesando partes con IA (3/6)", `Procesando ${chunks.length} partes en paralelo (con contexto original)`);
-
-  const results = await mapWithConcurrency(chunks, 4, async (chunk, index) => {
-    const summary = await generateText({
-      provider: input.provider,
-      model: input.model,
-      temperature: Math.min(input.temperature, 0.3),
-      prompt: `Este es un fragmento de una transcripcion de YouTube. Extrae y consolida UNICAMENTE la informacion que sirva para cumplir este objetivo final del usuario: "${input.instruction}". Manten todos los datos tecnicos, nombres o detalles clave relevantes para el objetivo. No inventes nada.
-
-Parte ${index + 1} de ${chunks.length}:
-
-${chunk}`
-    });
-    return { index, summary };
-  });
-
-  const summaries: string[] = [];
-  for (const { index, summary } of results) {
-    runs.push(
-      createAiRun({
-        operation: "chunk_summary",
-        provider: input.provider,
-        model: input.model,
-        promptId: input.promptId,
-        result: summary
-      })
-    );
-    summaries.push(`## Parte ${index + 1}\n\n${summary.text}`);
-  }
-
-  return {
-    transcriptForPrompt: `La transcripcion original era larga y se ha procesado por partes extrayendo informacion relevante para el objetivo principal antes de la sintesis final.\n\n${summaries.join("\n\n")}`,
-    chunked: true,
-    chunks: chunks.length,
-    runs,
-    chunkingStrategy: input.settings.adaptiveChunkingEnabled ? "adaptive" as const : "fixed" as const,
-    chunkSizeChars,
-    chunkOverlapChars,
-    modelContextTokensUsed
-  };
-}
-
-export async function processVideo(input: { youtubeUrl: string; promptId: string; customPromptContent?: string; ignoreLimits?: boolean; onProgress?: ProgressReporter }) {
   input.onProgress?.("Validando URL (1/6)");
   assertValidYoutubeUrl(input.youtubeUrl);
   const { provider, model } = await getActiveProviderAndModel();
@@ -232,27 +141,6 @@ export async function processVideo(input: { youtubeUrl: string; promptId: string
     );
   }
 
-  if (!settings.adaptiveChunkingEnabled && !input.ignoreLimits) {
-    const maxInputTokens = selectedModelLimits?.maxInputTokens ?? modelContextTokensUsed;
-
-    if (!maxInputTokens || (selectedModelLimits?.source === "unknown" && !modelContextTokensUsed)) {
-      throw new AppError("UNKNOWN_LIMITS", "El modelo seleccionado no tiene límites de contexto registrados.", 400);
-    }
-
-    const estimatedTranscriptTokens = Math.ceil(video.transcript.length / 4);
-    const estimatedPromptTokens = Math.ceil(prompt.content.length / 4);
-    const reservedOutputTokens = 2000;
-    const threshold = maxInputTokens * 0.85;
-
-    if (estimatedTranscriptTokens + estimatedPromptTokens + reservedOutputTokens > threshold) {
-      throw new AppError(
-        "TOKEN_LIMIT_EXCEEDED",
-        `La transcripción es demasiado larga para este modelo. Requiere ~${estimatedTranscriptTokens} tokens, pero el límite seguro es ~${Math.floor(threshold)} tokens.`,
-        400
-      );
-    }
-  }
-
   const baseName = `${prompt.outputFilenamePrefix}-${timestampForFilename(new Date())}`;
   const transcriptHeader = `# Transcripcion
 
@@ -274,41 +162,21 @@ ${video.transcript}
 `;
 
   input.onProgress?.("Preparando prompt (3/6)");
-  const canonical = await saveCanonicalTranscript(
-    video.videoId,
-    video.url,
-    video.language,
-    video.source,
-    transcriptHeader
-  );
-  const prepared = await prepareTranscriptForPrompt({
-    provider,
-    model,
-    promptId: prompt.id,
-    instruction: prompt.content,
-    transcript: video.transcript,
-    temperature: prompt.temperature,
-    settings,
-    modelContextTokens: modelContextTokensUsed,
-    onProgress: input.onProgress
-  });
-
-  input.onProgress?.("Generando documento (4/6)");
   const finalPrompt = buildFinalPrompt({
     instruction: prompt.content,
     videoTitle: video.title,
     videoUrl: video.url,
     processedAt,
-    transcript: prepared.transcriptForPrompt
+    transcript: video.transcript
   });
+  assertPromptFitsContext({
+    prompt: finalPrompt,
+    modelContextTokens: modelContextTokensUsed,
+    allowUnknownLimits: input.allowUnknownLimits
+  });
+  const canonical = await saveCanonicalTranscript(video.videoId, video.url, video.language, video.source, transcriptHeader);
 
-  if (finalPrompt.length > getDynamicMaxTranscriptChars(provider, model, modelContextTokensUsed)) {
-    throw new AppError(
-      "TRANSCRIPT_TOO_LONG",
-      "La transcripcion es demasiado larga para procesarla con la configuracion actual.",
-      400
-    );
-  }
+  input.onProgress?.("Generando documento (4/6)");
 
   input.onProgress?.("Enviando a IA (5/6)");
   const documentResult = await generateText({
@@ -319,7 +187,6 @@ ${video.transcript}
   });
   const markdown = documentResult.text;
   const documentRun = createAiRun({
-    operation: "document_generation",
     provider,
     model,
     promptId: prompt.id,
@@ -329,7 +196,7 @@ ${video.transcript}
   input.onProgress?.("Guardando resultado (6/6)");
   const resultFile = await saveResult(baseName, markdown);
   const outputWords = markdown.split(/\s+/).filter(Boolean).length;
-  const aiRuns = [...(video.runs || []), ...prepared.runs, documentRun];
+  const aiRuns = [...(video.runs || []), documentRun];
   const usageTotals = calculateUsageTotals(aiRuns);
   await saveResultMetadata(resultFile.filename, {
     provider,
@@ -355,12 +222,7 @@ ${video.transcript}
     transcriptWords,
     transcriptChars: video.transcript.length,
     outputWords,
-    chunked: prepared.chunked,
-    chunks: prepared.chunks,
-    chunkingStrategy: prepared.chunkingStrategy,
-    chunkSizeChars: prepared.chunkSizeChars,
-    chunkOverlapChars: prepared.chunkOverlapChars,
-    modelContextTokensUsed: prepared.modelContextTokensUsed,
+    modelContextTokensUsed,
     aiRuns
   });
   input.onProgress?.("Completado");
@@ -386,12 +248,7 @@ ${video.transcript}
       transcriptRef: canonical.transcriptRef,
       transcriptSource: video.source,
       transcriptCached: Boolean(video.cached),
-      chunked: prepared.chunked,
-      chunks: prepared.chunks,
-      chunkingStrategy: prepared.chunkingStrategy,
-      chunkSizeChars: prepared.chunkSizeChars,
-      chunkOverlapChars: prepared.chunkOverlapChars,
-      modelContextTokensUsed: prepared.modelContextTokensUsed,
+      modelContextTokensUsed,
       usageTotals
     }
   };

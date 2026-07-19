@@ -21,7 +21,6 @@ function record(patch: Partial<AnalyticsRecord>): AnalyticsRecord {
     month: "2026-06",
     transcriptLanguage: "es",
     transcriptSource: "official",
-    chunked: false,
     totalTokens: 100,
     inputTokens: 80,
     outputTokens: 20,

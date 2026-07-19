@@ -18,8 +18,7 @@ export type AnalyticsDimensionKey =
   | "processedAt"
   | "month"
   | "transcriptLanguage"
-  | "transcriptSource"
-  | "chunked";
+  | "transcriptSource";
 
 export type AnalyticsMetricKey =
   | "totalTokens"
@@ -54,7 +53,6 @@ export type AnalyticsRecord = {
   month: string | null;
   transcriptLanguage: string | null;
   transcriptSource: string | null;
-  chunked: boolean;
   totalTokens: number | null;
   inputTokens: number | null;
   outputTokens: number | null;
@@ -108,7 +106,6 @@ export const ANALYTICS_DIMENSIONS: { key: AnalyticsDimensionKey; label: string }
   { key: "transcriptLanguage", label: "Idioma" },
   { key: "transcriptSource", label: "Fuente transcripcion" },
   { key: "hasDiagram", label: "Tiene diagrama" },
-  { key: "chunked", label: "Chunking" },
   { key: "processedAt", label: "Fecha" },
   { key: "title", label: "Titulo" }
 ];

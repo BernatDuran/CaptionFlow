@@ -1,0 +1,17 @@
+import type { ReactNode } from "react";
+import { FileText, FolderOpen, Settings2, Sliders } from "lucide-react";
+
+export type SettingsTab = "models" | "prompts" | "general" | "storage";
+
+export const CONTEXT_PRESETS = [4000, 8000, 16000, 32000, 64000, 128000, 256000];
+
+export const SETTINGS_TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
+  { id: "models", label: "Modelos AI", icon: <Settings2 size={16} /> },
+  { id: "prompts", label: "Prompts", icon: <FileText size={16} /> },
+  { id: "general", label: "General", icon: <Sliders size={16} /> },
+  { id: "storage", label: "Almacenamiento", icon: <FolderOpen size={16} /> }
+];
+
+export function formatPreset(tokens: number) {
+  return `${Math.round(tokens / 1000)}k`;
+}

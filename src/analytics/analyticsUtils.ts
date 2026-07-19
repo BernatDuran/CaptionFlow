@@ -51,7 +51,7 @@ export function formatDimensionValue(key: AnalyticsDimensionKey, value: string) 
     if (value === "document") return "Documento";
     if (value === "diagram") return "Diagrama";
   }
-  if (key === "hasDiagram" || key === "chunked") return value === "true" ? "Si" : "No";
+  if (key === "hasDiagram") return value === "true" ? "Si" : "No";
   if (key === "month") {
     const [year, month] = value.split("-").map(Number);
     if (year && month) {

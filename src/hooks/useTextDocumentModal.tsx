@@ -96,8 +96,6 @@ export function useTextDocumentModal(history: HistoryItem[]) {
         processedAt: data.metadata?.processedAt,
         transcriptRef: data.metadata?.transcriptRef || "-",
         transcriptSource: data.metadata?.transcriptSource || "-",
-        chunked: Boolean(data.metadata?.chunked),
-        chunks: data.metadata?.chunks || 1,
         usageTotals: data.metadata?.usageTotals
       }
     };

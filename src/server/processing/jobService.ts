@@ -44,7 +44,12 @@ function cleanupOldJobs() {
   }
 }
 
-export function startProcessJob(input: { youtubeUrl: string; promptId: string; customPromptContent?: string; ignoreLimits?: boolean }) {
+export function startProcessJob(input: {
+  youtubeUrl: string;
+  promptId: string;
+  customPromptContent?: string;
+  allowUnknownLimits?: boolean;
+}) {
   cleanupOldJobs();
 
   const id = randomUUID();
@@ -70,7 +75,7 @@ export function startProcessJob(input: { youtubeUrl: string; promptId: string; c
         youtubeUrl: input.youtubeUrl,
         promptId: input.promptId,
         customPromptContent: input.customPromptContent,
-        ignoreLimits: input.ignoreLimits,
+        allowUnknownLimits: input.allowUnknownLimits,
         onProgress: (step, detail) => {
           updateJob(id, {
             status: "running",

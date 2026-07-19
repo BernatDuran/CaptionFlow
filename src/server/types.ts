@@ -33,7 +33,6 @@ export type ModelDefinition = {
 export type LocalSettings = {
   activeProvider: ProviderId;
   selectedModels: Partial<Record<ProviderId, string>>;
-  adaptiveChunkingEnabled?: boolean;
   minimumModelContextTokens?: number;
   outputRootDir?: string;
   analyticsEnabled?: boolean;
@@ -70,7 +69,7 @@ export type GenerateTextResult = {
   timing: RunTiming;
 };
 
-export type RunOperation = "yt_dlp_info" | "yt_dlp_captions" | "chunk_summary" | "document_generation" | "diagram_generation";
+export type RunOperation = "yt_dlp_info" | "yt_dlp_captions" | "document_generation" | "diagram_generation";
 
 export type RunScope = "transcript" | "document" | "diagram";
 
@@ -148,11 +147,6 @@ export type ResultMetadata = {
   transcriptWords: number;
   transcriptChars: number;
   outputWords?: number;
-  chunked: boolean;
-  chunks: number;
-  chunkingStrategy?: "none" | "fixed" | "adaptive";
-  chunkSizeChars?: number | null;
-  chunkOverlapChars?: number | null;
   modelContextTokensUsed?: number | null;
   aiRuns?: OperationRun[];
   latestDiagramRuns?: Record<string, string>;

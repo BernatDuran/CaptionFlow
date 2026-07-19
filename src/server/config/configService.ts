@@ -75,31 +75,6 @@ export function getModelContextTokens(provider: ProviderId, modelId: string, mod
   return model?.contextTokens ?? null;
 }
 
-export function getDynamicMaxTranscriptChars(provider: ProviderId, modelId: string, modelContextTokens?: number | null) {
-  const contextTokens = getModelContextTokens(provider, modelId, modelContextTokens);
-  if (contextTokens) {
-    const contextChars = contextTokens * 4;
-    return Math.floor(contextChars * 0.85); // 15% safety margin
-  }
-  return getMaxTranscriptChars();
-}
-
-export function getChunkSizeChars() {
-  return Number(process.env.CHUNK_SIZE_CHARS ?? 22000);
-}
-
-export function getAdaptiveChunkSizeChars(settings: LocalSettings, provider: ProviderId, modelId: string, modelContextTokens?: number | null) {
-  if (!settings.adaptiveChunkingEnabled) return getChunkSizeChars();
-
-  const contextTokens = getModelContextTokens(provider, modelId, modelContextTokens);
-  const safeModelTokens = contextTokens ? Math.floor(contextTokens * 0.85) : 32000;
-  const reservedTokens = Math.min(4000, Math.max(1000, Math.floor(safeModelTokens * 0.25)));
-  const usableTokens = Math.max(1500, safeModelTokens - reservedTokens);
-  const chunkChars = usableTokens * 4;
-
-  return Math.max(6000, Math.min(chunkChars, 80000));
-}
-
 let cachedSettings: LocalSettings | null = null;
 
 function defaultLocalSettings(activeProvider = getConfiguredProvider()): LocalSettings {
@@ -110,7 +85,6 @@ function defaultLocalSettings(activeProvider = getConfiguredProvider()): LocalSe
       google: MODEL_CATALOG.google[0]?.id,
       nanogpt: MODEL_CATALOG.nanogpt[0]?.id
     },
-    adaptiveChunkingEnabled: true,
     minimumModelContextTokens: 4000,
     analyticsEnabled: false
   };
@@ -126,7 +100,6 @@ export function normalizeLocalSettings(
   return {
     activeProvider: parsed.activeProvider && isProvider(parsed.activeProvider) ? parsed.activeProvider : activeProvider,
     selectedModels,
-    adaptiveChunkingEnabled: parsed.adaptiveChunkingEnabled ?? defaults.adaptiveChunkingEnabled,
     minimumModelContextTokens: parsed.minimumModelContextTokens ?? defaults.minimumModelContextTokens,
     outputRootDir: normalizeOutputRootDir(parsed.outputRootDir),
     analyticsEnabled: parsed.analyticsEnabled ?? defaults.analyticsEnabled
@@ -179,7 +152,6 @@ export async function writeLocalSettings(settings: LocalSettings) {
   const safeSettings: LocalSettings = {
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
-    adaptiveChunkingEnabled: settings.adaptiveChunkingEnabled ?? false,
     minimumModelContextTokens: settings.minimumModelContextTokens ?? 4000,
     outputRootDir: normalizeOutputRootDir(settings.outputRootDir),
     analyticsEnabled: settings.analyticsEnabled ?? false

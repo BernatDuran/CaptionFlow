@@ -42,18 +42,6 @@ export function ProcessConfirmationDialog({ confirmation, onCancel, onConfirm }:
     >
       <div className="process-confirm-copy">
         <p>{confirmation.message}</p>
-        {confirmation.chips?.length ? (
-          <div className="process-confirm-chips">
-            {confirmation.chips.map((chip) => (
-              <span key={chip}>{chip}</span>
-            ))}
-          </div>
-        ) : null}
-        {confirmation.kind === "chunking" ? (
-          <div className="process-confirm-note">
-            Se generaran resumenes por partes y despues un documento final con ese material intermedio.
-          </div>
-        ) : null}
       </div>
     </ConfirmModal>
   );
