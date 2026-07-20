@@ -21,6 +21,19 @@ test("cancela realmente un proceso largo", async ({ page }) => {
   expect(state.cancelled).toBe(true);
 });
 
+test("permite continuar tras advertir que el modelo no informa su contexto", async ({ page }) => {
+  const state = await installMockApi(page, { processMode: "unknownLimits" });
+  await page.goto("/");
+  await page.getByPlaceholder("https://www.youtube.com/watch?v=...").fill("https://www.youtube.com/watch?v=abcdefghijk");
+  await page.getByRole("button", { name: "Procesar" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Limites de contexto desconocidos" });
+  await expect(dialog).toBeVisible({ timeout: 10_000 });
+  await dialog.getByRole("button", { name: "Continuar de todos modos" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Contenido generado correctamente", { timeout: 10_000 });
+  expect(state.processAllowsUnknownLimits).toBe(true);
+});
+
 test("recupera un trabajo interrumpido y permite reintentarlo", async ({ page }) => {
   const state = await installMockApi(page, { processMode: "interrupted" });
   await page.addInitScript(() => sessionStorage.setItem("captionflow.activeProcessJob", "job-process"));
@@ -44,4 +57,3 @@ test("genera un diagrama desde el historial y mantiene accesibilidad en oscuro",
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations.filter((violation) => ["serious", "critical"].includes(violation.impact || ""))).toEqual([]);
 });
-

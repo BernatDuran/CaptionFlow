@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { useAnalyticsDashboard } from "../hooks/useAnalyticsDashboard";
+import { ModalShell } from "./ModalShell";
 import { ActiveFilterChips, AnalyticsFilterBar } from "./analytics/AnalyticsFilters";
 import { KpiGrid } from "./analytics/KpiGrid";
+import { AnalyticsSingleRecordSummary } from "./analytics/AnalyticsSingleRecordSummary";
 
 const AnalyticsChart = lazy(() =>
   import("./analytics/AnalyticsChart").then((module) => ({ default: module.AnalyticsChart }))
@@ -16,21 +18,11 @@ type AnalyticsDashboardProps = {
 export function AnalyticsDashboard({ theme, onBack }: AnalyticsDashboardProps) {
   const dashboard = useAnalyticsDashboard();
   const [expandedChartId, setExpandedChartId] = useState<string | null>(null);
+  const expandedChartTitleId = useId();
   const expandedChart = useMemo(
     () => dashboard.summaryCharts.find((chart) => chart.id === expandedChartId) || null,
     [dashboard.summaryCharts, expandedChartId]
   );
-
-  useEffect(() => {
-    if (!expandedChartId) return;
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setExpandedChartId(null);
-    }
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [expandedChartId]);
 
   useEffect(() => {
     if (expandedChartId && !expandedChart) setExpandedChartId(null);
@@ -65,7 +57,7 @@ export function AnalyticsDashboard({ theme, onBack }: AnalyticsDashboardProps) {
           {dashboard.filteredRecords.some((record) => record.unavailableUsageRuns > 0) ? (
             <div className="analytics-data-note">Hay ejecuciones sin uso de tokens informado por el proveedor.</div>
           ) : null}
-          <div className="analytics-chart-grid">
+          {dashboard.filteredRecords.length === 1 ? <AnalyticsSingleRecordSummary record={dashboard.filteredRecords[0]} /> : <div className="analytics-chart-grid">
             {dashboard.summaryCharts.map((chart) => (
               <Suspense key={chart.id} fallback={<div className="analytics-chart-panel analytics-chart-loading">Cargando grafico...</div>}>
                 <AnalyticsChart
@@ -78,29 +70,27 @@ export function AnalyticsDashboard({ theme, onBack }: AnalyticsDashboardProps) {
                 />
               </Suspense>
             ))}
-          </div>
+          </div>}
           {expandedChart ? (
-            <div
-              className="analytics-expanded-backdrop"
-              role="presentation"
-              onMouseDown={(event) => {
-                if (event.target === event.currentTarget) setExpandedChartId(null);
-              }}
+            <ModalShell
+              className="analytics-expanded-dialog"
+              backdropClassName="analytics-expanded-backdrop"
+              labelledBy={expandedChartTitleId}
+              onClose={() => setExpandedChartId(null)}
             >
-              <div className="analytics-expanded-dialog" role="dialog" aria-modal="true" aria-label={`Grafico ampliado ${expandedChart.title}`}>
-                <Suspense fallback={<div className="analytics-chart-panel analytics-chart-loading">Cargando grafico...</div>}>
-                  <AnalyticsChart
-                    config={expandedChart}
-                    records={dashboard.filteredRecords}
-                    theme={theme}
-                    onSelect={dashboard.toggleChartFilter}
-                    onChangeConfig={dashboard.updateChart}
-                    isExpanded
-                    onCloseExpanded={() => setExpandedChartId(null)}
-                  />
-                </Suspense>
-              </div>
-            </div>
+              <Suspense fallback={<div className="analytics-chart-panel analytics-chart-loading">Cargando grafico...</div>}>
+                <AnalyticsChart
+                  config={expandedChart}
+                  records={dashboard.filteredRecords}
+                  theme={theme}
+                  onSelect={dashboard.toggleChartFilter}
+                  onChangeConfig={dashboard.updateChart}
+                  isExpanded
+                  titleId={expandedChartTitleId}
+                  onCloseExpanded={() => setExpandedChartId(null)}
+                />
+              </Suspense>
+            </ModalShell>
           ) : null}
         </>
       )}

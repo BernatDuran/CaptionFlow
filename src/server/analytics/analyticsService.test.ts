@@ -5,7 +5,6 @@ import path from "node:path";
 import test from "node:test";
 import {
   createAnalyticsDashboard,
-  deleteAnalyticsDashboard,
   normalizeHistoryItemForAnalytics,
   readAnalyticsDashboards,
   safeRatio,
@@ -99,7 +98,7 @@ test("normalizes partial history metadata without invalid ratios", () => {
   assert.equal(records[0].month, "2026-06");
 });
 
-test("creates, updates and deletes dashboard configs in a temp file", async () => {
+test("creates and updates dashboard configs in a temp file", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "captionflow-analytics-"));
   process.env.CAPTIONFLOW_ANALYTICS_DASHBOARDS_PATH = path.join(dir, "dashboards.json");
 
@@ -127,8 +126,7 @@ test("creates, updates and deletes dashboard configs in a temp file", async () =
     });
     assert.equal(updated.name, "Dashboard actualizado");
 
-    await deleteAnalyticsDashboard(created.id);
-    assert.equal((await readAnalyticsDashboards()).length, 0);
+    assert.equal((await readAnalyticsDashboards()).length, 1);
   } finally {
     delete process.env.CAPTIONFLOW_ANALYTICS_DASHBOARDS_PATH;
     await fs.rm(dir, { recursive: true, force: true });

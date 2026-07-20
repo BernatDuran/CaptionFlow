@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { cancelDiagramJob, getDiagramJob, resetDiagramJobStateForTests, startDiagramJob } from "./diagramJobService";
+import { cancelDiagramJob, getDiagramJob, getDiagramJobByClientRequestId, resetDiagramJobStateForTests, startDiagramJob } from "./diagramJobService";
 
 test("queues diagram work and exposes a cancellable job contract", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "captionflow-diagram-job-"));
@@ -42,4 +42,23 @@ test("recovers a persisted diagram as retryable after restart", async (context) 
   assert.equal(recovered.status, "interrupted");
   assert.equal(recovered.canRetry, true);
   assert.equal(recovered.error?.code, "DIAGRAM_INTERRUPTED");
+});
+
+test("returns the same diagram job for a repeated client request id", async (context) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "captionflow-diagram-idempotency-"));
+  process.env.CAPTIONFLOW_DIAGRAM_JOBS_PATH = path.join(dir, "jobs.json");
+  await resetDiagramJobStateForTests();
+  context.after(async () => {
+    await resetDiagramJobStateForTests();
+    delete process.env.CAPTIONFLOW_DIAGRAM_JOBS_PATH;
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  const input = { filename: "missing-result.md", promptId: "flowchart", clientRequestId: "diagram-request-123" };
+  const first = await startDiagramJob(input);
+  const repeated = await startDiagramJob(input);
+
+  assert.equal(repeated.id, first.id);
+  assert.equal((await getDiagramJobByClientRequestId(input.clientRequestId)).id, first.id);
+  await cancelDiagramJob(first.id);
 });

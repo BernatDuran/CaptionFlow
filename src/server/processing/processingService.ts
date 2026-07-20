@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { generateText } from "../ai/aiClient";
-import { assertApiKey, getActiveProviderAndModel, getMaxTranscriptChars, getModelContextTokens, readLocalSettings } from "../config/configService";
+import { assertApiKey, getActiveProviderAndModel, getModelContextTokens, readLocalSettings } from "../config/configService";
 import { listModels } from "../config/modelService";
 import { calculateUsageTotals, saveCanonicalTranscript, saveResultRecord, timestampForFilename } from "../files/fileService";
 import { getPromptById } from "../prompts/promptService";
@@ -49,13 +49,10 @@ export function assertPromptFitsContext(input: {
       throw new AppError("UNKNOWN_LIMITS", "El modelo seleccionado no tiene limites de contexto registrados.", 400);
     }
 
-    if (input.prompt.length > getMaxTranscriptChars()) {
-      throw new AppError(
-        "TRANSCRIPT_TOO_LONG",
-        "La transcripcion es demasiado larga para procesarla con un modelo sin limites de contexto registrados.",
-        400
-      );
-    }
+    // Sin un límite publicado no podemos calcular un umbral fiable. Una vez
+    // que el usuario acepta el aviso, el proveedor es quien debe validar su
+    // propio contexto; bloquear por un límite local arbitrario contradice esa
+    // confirmación y puede impedir modelos válidos con contextos amplios.
     return;
   }
 

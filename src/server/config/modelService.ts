@@ -1,6 +1,7 @@
 import { MODEL_CATALOG } from "./modelCatalog";
 import { getApiKey } from "./configService";
 import { getOpenAILimits } from "./openaiModelLimits";
+import { getModelCapabilities } from "./modelCapabilities";
 import type { ModelDefinition, ProviderId } from "../types";
 
 type OpenAICompatibleModelsResponse = {
@@ -59,7 +60,7 @@ async function fetchOpenAIModels(): Promise<ModelDefinition[]> {
       .map((model) => model.id || model.name)
       .filter((id): id is string => Boolean(id))
       .filter(isLikelyTextGenerationModel)
-      .map((id) => ({ id, label: toLabel(id), limits: getOpenAILimits(id) }));
+      .map((id) => ({ id, label: toLabel(id), limits: getOpenAILimits(id), capabilities: getModelCapabilities("openai", id) }));
 
     return models.length > 0 ? sortModels(models) : sortModels(MODEL_CATALOG.openai);
   } catch {
@@ -89,6 +90,7 @@ async function fetchNanoGPTModels(): Promise<ModelDefinition[]> {
         return {
           id,
           label: toLabel(id),
+          capabilities: getModelCapabilities("nanogpt", id),
           limits: {
             provider: "nanogpt" as const,
             modelId: id,
@@ -128,6 +130,7 @@ async function fetchGeminiModels(): Promise<ModelDefinition[]> {
         return {
           id,
           label: toLabel(id),
+          capabilities: getModelCapabilities("google", id),
           limits: {
             provider: "gemini" as const,
             modelId: id,

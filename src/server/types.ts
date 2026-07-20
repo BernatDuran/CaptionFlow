@@ -28,6 +28,9 @@ export type ModelDefinition = {
   label: string;
   contextTokens?: number;
   limits?: ModelTokenLimits;
+  capabilities?: {
+    supportsTemperature: boolean;
+  };
 };
 
 export type LocalSettings = {

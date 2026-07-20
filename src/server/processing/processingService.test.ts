@@ -40,4 +40,12 @@ test("requires explicit confirmation when model context is unknown", () => {
       allowUnknownLimits: true
     })
   );
+
+  assert.doesNotThrow(() =>
+    assertPromptFitsContext({
+      prompt: "a".repeat(250_000),
+      modelContextTokens: null,
+      allowUnknownLimits: true
+    })
+  );
 });

@@ -1,0 +1,150 @@
+.history-group-content { display: grid; gap: 4px; padding: 0 9px 9px; }
+
+.history-item.nested {
+  grid-template-columns: 24px minmax(0, 36%) minmax(0, 1fr) auto;
+  gap: 5px;
+  padding: 3px 6px;
+  border: 1px solid var(--color-border-soft);
+  background: var(--color-surface-subtle);
+  box-shadow: inset 2px 0 0 var(--color-primary-subtle-hover);
+}
+
+.history-item.nested .history-open { width: 22px; height: 22px; }
+.history-item.nested .history-open svg { width: 13px; height: 13px; }
+
+.history-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 35%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--color-border-soft);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.history-open {
+  width: 26px;
+  height: 26px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  padding: 0;
+  color: var(--color-text-label);
+  background: var(--color-surface-subtle);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.history-open svg { display: block; flex: 0 0 auto; }
+.history-open:hover { background: var(--color-surface-muted); }
+.history-copy { min-width: 0; display: contents; }
+.history-prompt-name { min-width: 0; position: relative; align-self: center; }
+
+.history-prompt-name strong {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-strong);
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-item.nested .history-prompt-name strong { font-size: 12px; }
+
+.history-floating-tooltip {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 100;
+  width: max-content;
+  max-width: min(420px, 72vw);
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: 0 12px 28px var(--color-shadow);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+  pointer-events: none;
+  animation: history-tooltip-in 0.12s ease-out;
+}
+
+@keyframes history-tooltip-in {
+  from { opacity: 0; transform: translateY(2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.history-copy small {
+  min-width: 0;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  overflow: hidden;
+}
+
+.history-doc-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 17px;
+  padding: 0 5px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-subtle);
+  font-size: 10px;
+  font-weight: 450;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.history-doc-chip-output { min-width: 14ch; }
+.history-doc-chip-duration { min-width: 9ch; }
+.history-doc-chip-model { max-width: clamp(160px, 24vw, 260px); min-width: 0; position: relative; }
+
+.history-doc-chip-model > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.history-doc-chip-model[data-tooltip]:hover::after,
+.history-doc-chip-model[data-tooltip]:focus-within::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 100;
+  width: max-content;
+  max-width: min(360px, 64vw);
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: 0 12px 28px var(--color-shadow);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.history-item.nested .compact-options-button { height: 28px; min-height: 28px; padding: 0 8px; gap: 4px; font-size: 12px; }
+.history-item.nested .compact-options-button svg { width: 13px; height: 13px; }

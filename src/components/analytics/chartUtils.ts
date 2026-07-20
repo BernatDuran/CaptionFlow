@@ -57,6 +57,45 @@ export function buildChartSubtitle(config: AnalyticsChartConfig) {
   return base;
 }
 
+export function buildAccessibleChartData(config: AnalyticsChartConfig, records: AnalyticsRecord[]) {
+  const metric = config.ratioNumerator || config.metric;
+  if (config.chartType === "scatter") {
+    const dimension = config.dimension || "videoTitle";
+    const xMetric = config.metricX || "videoDurationSeconds";
+    const yMetric = config.metricY || "totalTokens";
+    const points = aggregateByDimension(records, dimension, { ...config, metric: yMetric }).slice(0, 24);
+    return {
+      columns: [getDimensionLabel(dimension), getMetricLabel(xMetric), getMetricLabel(yMetric)],
+      rows: points.map((point) => {
+        const xValues = point.records.map((record) => getMetricValue(record, xMetric)).filter((value): value is number => typeof value === "number");
+        const x = aggregateValues(xValues, config.aggregation);
+        return [point.label, formatMetric(x, xMetric), formatMetric(point.value, yMetric)];
+      })
+    };
+  }
+
+  if (config.chartType === "heatmap") {
+    const xDimension = config.dimension || "month";
+    const yDimension = config.secondaryDimension || "model";
+    const heatmap = aggregateHeatmap(records, xDimension, yDimension, config);
+    return {
+      columns: [getDimensionLabel(xDimension), getDimensionLabel(yDimension), getMetricLabel(metric)],
+      rows: heatmap.cells.slice(0, 30).map((cell) => [
+        formatDimensionValue(xDimension, cell.x),
+        formatDimensionValue(yDimension, cell.y),
+        formatMetric(cell.value, metric)
+      ])
+    };
+  }
+
+  const dimension = config.dimension || (config.chartType === "pie" ? "provider" : "channelName");
+  const points = aggregateByDimension(records, dimension, config).slice(0, 24);
+  return {
+    columns: [getDimensionLabel(dimension), getMetricLabel(metric)],
+    rows: points.map((point) => [point.label, formatMetric(point.value, metric)])
+  };
+}
+
 function chartPalette(count: number, theme: "light" | "dark" = "light") {
   const colors = theme === "dark"
     ? ["#60a5fa", "#5eead4", "#fbbf24", "#fb7185", "#c084fc", "#4ade80", "#cbd5e1", "#22d3ee", "#fda4af"]

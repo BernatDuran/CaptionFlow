@@ -20,12 +20,11 @@ import {
 import { markdownToPdfBuffer } from "./files/pdfService";
 import { listDiagramPrompts, listPrompts, savePrompt, deletePrompt } from "./prompts/promptService";
 import { cancelProcessJob, getProcessJob, getProcessJobByClientRequestId, retryProcessJob, startProcessJob } from "./processing/jobService";
-import { cancelDiagramJob, getDiagramJob, retryDiagramJob, startDiagramJob } from "./processing/diagramJobService";
+import { cancelDiagramJob, getDiagramJob, getDiagramJobByClientRequestId, retryDiagramJob, startDiagramJob } from "./processing/diagramJobService";
 import { AppError, type LocalSettings, type ProviderId } from "./types";
-import { getApiKey, readLocalSettings, reloadEnvironment, writeLocalSettings } from "./config/configService";
+import { getApiKey, getRootDir, readLocalSettings, reloadEnvironment, writeLocalSettings } from "./config/configService";
 import {
   createAnalyticsDashboard,
-  deleteAnalyticsDashboard,
   listAnalyticsDataset,
   readAnalyticsDashboards,
   updateAnalyticsDashboard
@@ -49,7 +48,10 @@ const host = process.env.HOST || "127.0.0.1";
 const allowedOrigins = new Set([
   "http://127.0.0.1:5174",
   "http://localhost:5174",
-  "http://[::1]:5174"
+  "http://[::1]:5174",
+  `http://127.0.0.1:${port}`,
+  `http://localhost:${port}`,
+  `http://[::1]:${port}`
 ]);
 
 app.use(cors({
@@ -216,16 +218,6 @@ app.put("/api/analytics/dashboards/:id", async (req, res) => {
   }
 });
 
-app.delete("/api/analytics/dashboards/:id", async (req, res) => {
-  try {
-    await deleteAnalyticsDashboard(req.params.id);
-    res.json({ success: true });
-  } catch (err) {
-    if (err instanceof AppError) throw err;
-    throw new AppError("VALIDATION_ERROR", err instanceof Error ? err.message : "No se pudo eliminar el dashboard.", 400);
-  }
-});
-
 app.post("/api/process", processRateLimiter, async (req, res) => {
   const job = await startProcessJob(parseProcessInput(req.body));
   res.status(202).json({ jobId: job.id, status: job.status, step: job.step });
@@ -314,8 +306,15 @@ app.get("/api/pdf/:filename", async (req, res) => {
 app.post("/api/diagram", async (req, res) => {
   const filename = parseFilename(req.body?.filename);
   const promptId = req.body?.promptId === undefined ? "flowchart" : parseId(req.body.promptId, "el prompt de diagrama");
-  const job = await startDiagramJob({ filename, promptId });
+  const clientRequestId = req.body?.clientRequestId === undefined
+    ? undefined
+    : parseId(req.body.clientRequestId, "el identificador de solicitud");
+  const job = await startDiagramJob({ filename, promptId, clientRequestId });
   res.status(202).json({ jobId: job.id, status: job.status, step: job.step });
+});
+
+app.get("/api/diagram-requests/:clientRequestId", async (req, res) => {
+  res.json(await getDiagramJobByClientRequestId(parseId(req.params.clientRequestId, "el identificador de solicitud")));
 });
 
 app.get("/api/diagram-jobs/:jobId", async (req, res) => {
@@ -359,6 +358,9 @@ app.get("/api/download/:filename", async (req, res) => {
 
   res.download(fullPath, path.basename(fullPath));
 });
+
+const clientDistDir = path.join(getRootDir(), "dist");
+app.use(express.static(clientDistDir));
 
 app.use(async (error: Error, req: Request, res: Response, _next: NextFunction) => {
   if (error instanceof AppError) {

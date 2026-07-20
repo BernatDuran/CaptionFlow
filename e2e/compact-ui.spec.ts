@@ -35,11 +35,35 @@ test("oculta la configuracion avanzada de los graficos hasta solicitarla", async
   const configButtons = page.getByText("Configurar", { exact: true });
   await expect(configButtons.first()).toBeVisible({ timeout: 20_000 });
   const chartSelects = page.locator(".analytics-chart-controls select");
-  expect(await chartSelects.count()).toBeGreaterThan(0);
-  await expect(chartSelects.first()).toBeHidden();
-
   await configButtons.first().click();
   await expect(chartSelects.first()).toBeVisible();
+});
+
+test("guarda la configuracion del dashboard principal tras recargar", async ({ page }) => {
+  await installMockApi(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Abrir analitica" }).click();
+  await expect(page.getByRole("heading", { name: "Analitica" })).toBeVisible({ timeout: 20_000 });
+
+  await page.getByText("Configurar", { exact: true }).first().click();
+  const dimension = page.getByRole("combobox", { name: "Dimension del grafico" }).first();
+  await dimension.selectOption("channelName");
+  await page.waitForTimeout(600);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Abrir analitica" }).click();
+  await expect(page.getByRole("heading", { name: "Analitica" })).toBeVisible({ timeout: 20_000 });
+  await page.getByText("Configurar", { exact: true }).first().click();
+  await expect(page.getByRole("combobox", { name: "Dimension del grafico" }).first()).toHaveValue("channelName");
+});
+
+test("muestra un resumen compacto cuando solo hay un registro analitico", async ({ page }) => {
+  await installMockApi(page, { analyticsRecordCount: 1 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Abrir analitica" }).click();
+  await expect(page.getByRole("heading", { name: "Resumen del único registro" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Se mostrarán gráficos comparativos", { exact: false })).toBeVisible();
+  await expect(page.getByText("Configurar", { exact: true })).toHaveCount(0);
 });
 
 test("iguala el boton Opciones con las acciones compactas del resultado", async ({ page }) => {

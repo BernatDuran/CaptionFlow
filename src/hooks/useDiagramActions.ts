@@ -3,7 +3,7 @@ import { apiFetch, ApiError } from "../api/client";
 import type { DiagramPromptOption } from "../api/types";
 
 type PendingDiagramChoice = { filename: string; promptId: string };
-type RetryDiagramJob = { id: string; filename: string; mode: "job" | "tracking" };
+type RetryDiagramJob = { id: string; filename: string; mode: "job" | "tracking" | "lookup" };
 type DiagramJob = {
   jobId?: string;
   id?: string;
@@ -15,6 +15,7 @@ type DiagramJob = {
 };
 
 const ACTIVE_DIAGRAM_KEY = "captionflow.activeDiagramJob";
+const PENDING_DIAGRAM_REQUEST_KEY = "captionflow.pendingDiagramRequest";
 const MAX_POLL_FAILURES = 6;
 
 class DiagramJobError extends Error {
@@ -99,6 +100,13 @@ export function useDiagramActions(input: { diagramPrompts: DiagramPromptOption[]
     }
   }, []);
 
+  const recoverDiagramRequest = useCallback(async (clientRequestId: string) => {
+    const job = await apiFetch<DiagramJob>(`/api/diagram-requests/${encodeURIComponent(clientRequestId)}`, { timeoutMs: 15_000 });
+    const jobId = job.jobId || job.id;
+    if (!jobId) throw new Error("No se pudo recuperar el trabajo de diagrama.");
+    return jobId;
+  }, []);
+
   const followJob = useCallback(async (jobId: string, filename: string) => {
     controllerRef.current?.abort();
     const controller = new AbortController();
@@ -138,17 +146,34 @@ export function useDiagramActions(input: { diagramPrompts: DiagramPromptOption[]
   }, [pollDiagramJob]);
 
   useEffect(() => {
-    const raw = sessionStorage.getItem(ACTIVE_DIAGRAM_KEY);
-    if (!raw) return;
+    const activeRaw = sessionStorage.getItem(ACTIVE_DIAGRAM_KEY);
+    const pendingRaw = sessionStorage.getItem(PENDING_DIAGRAM_REQUEST_KEY);
+    if (!activeRaw && !pendingRaw) return;
     try {
-      const saved = JSON.parse(raw) as { id?: string; filename?: string };
-      if (saved.id && saved.filename) void followJob(saved.id, saved.filename);
-      else sessionStorage.removeItem(ACTIVE_DIAGRAM_KEY);
+      if (activeRaw) {
+        const saved = JSON.parse(activeRaw) as { id?: string; filename?: string };
+        if (saved.id && saved.filename) void followJob(saved.id, saved.filename);
+        else sessionStorage.removeItem(ACTIVE_DIAGRAM_KEY);
+      } else if (pendingRaw) {
+        const pending = JSON.parse(pendingRaw) as { id?: string; filename?: string };
+        if (!pending.id || !pending.filename) throw new Error("La solicitud de diagrama pendiente no es valida.");
+        void recoverDiagramRequest(pending.id)
+          .then((jobId) => {
+            sessionStorage.removeItem(PENDING_DIAGRAM_REQUEST_KEY);
+            return followJob(jobId, pending.filename as string);
+          })
+          .catch((error) => {
+            setDiagramStatus("Sin conexion");
+            setError(error instanceof Error ? error.message : "No se pudo recuperar el diagrama pendiente.");
+            setRetryJob({ id: pending.id as string, filename: pending.filename as string, mode: "lookup" });
+          });
+      }
     } catch {
       sessionStorage.removeItem(ACTIVE_DIAGRAM_KEY);
+      sessionStorage.removeItem(PENDING_DIAGRAM_REQUEST_KEY);
     }
     return () => controllerRef.current?.abort();
-  }, [followJob]);
+  }, [followJob, recoverDiagramRequest]);
 
   async function handleOpenExistingDiagram(filename: string, promptId: string) {
     setError("");
@@ -173,18 +198,28 @@ export function useDiagramActions(input: { diagramPrompts: DiagramPromptOption[]
     setError("");
     setPendingDiagramChoice(null);
     setDiagramFilename(filename);
+    const clientRequestId = crypto.randomUUID();
+    sessionStorage.setItem(PENDING_DIAGRAM_REQUEST_KEY, JSON.stringify({ id: clientRequestId, filename }));
     try {
       const started = await apiFetch<DiagramJob>("/api/diagram", {
         method: "POST",
-        json: { filename, promptId },
+        json: { filename, promptId, clientRequestId },
         timeoutMs: 15000
       });
       const jobId = started.jobId || started.id;
       if (!jobId) throw new Error("No se pudo iniciar el trabajo de diagrama.");
+      sessionStorage.removeItem(PENDING_DIAGRAM_REQUEST_KEY);
       await followJob(jobId, filename);
     } catch (err) {
-      setDiagramFilename("");
-      setError(err instanceof Error ? err.message : "No se pudo generar el diagrama.");
+      if ((err instanceof ApiError && err.code === "TimeoutError") || err instanceof TypeError) {
+        setDiagramStatus("Sin conexion");
+        setError("No se pudo confirmar si el diagrama se inicio. Puedes recuperar la solicitud sin crear un trabajo duplicado.");
+        setRetryJob({ id: clientRequestId, filename, mode: "lookup" });
+      } else {
+        sessionStorage.removeItem(PENDING_DIAGRAM_REQUEST_KEY);
+        setDiagramFilename("");
+        setError(err instanceof Error ? err.message : "No se pudo generar el diagrama.");
+      }
     }
   }
 
@@ -195,6 +230,7 @@ export function useDiagramActions(input: { diagramPrompts: DiagramPromptOption[]
       await apiFetch(`/api/diagram-jobs/${encodeURIComponent(active.id)}`, { method: "DELETE", timeoutMs: 15000 });
       controllerRef.current?.abort();
       sessionStorage.removeItem(ACTIVE_DIAGRAM_KEY);
+      sessionStorage.removeItem(PENDING_DIAGRAM_REQUEST_KEY);
       activeJobRef.current = null;
       setDiagramFilename("");
       setDiagramStatus("Cancelado");
@@ -209,6 +245,12 @@ export function useDiagramActions(input: { diagramPrompts: DiagramPromptOption[]
     setError("");
     setDiagramStatus(retryJob.mode === "job" ? "Preparando reintento" : "Reanudando seguimiento");
     try {
+      if (retryJob.mode === "lookup") {
+        const jobId = await recoverDiagramRequest(retryJob.id);
+        sessionStorage.removeItem(PENDING_DIAGRAM_REQUEST_KEY);
+        await followJob(jobId, retryJob.filename);
+        return;
+      }
       if (retryJob.mode === "job") {
         await apiFetch(`/api/diagram-jobs/${encodeURIComponent(retryJob.id)}/retry`, { method: "POST", timeoutMs: 15000 });
       }
@@ -216,13 +258,14 @@ export function useDiagramActions(input: { diagramPrompts: DiagramPromptOption[]
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo reintentar el diagrama.");
     }
-  }, [followJob, retryJob]);
+  }, [followJob, recoverDiagramRequest, retryJob]);
 
   const abandonDiagramTracking = useCallback(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
     activeJobRef.current = null;
     sessionStorage.removeItem(ACTIVE_DIAGRAM_KEY);
+    sessionStorage.removeItem(PENDING_DIAGRAM_REQUEST_KEY);
     setRetryJob(null);
     setDiagramFilename("");
     setDiagramStatus("Seguimiento detenido");

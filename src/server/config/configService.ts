@@ -66,10 +66,6 @@ export function assertApiKey(provider: ProviderId) {
   }
 }
 
-export function getMaxTranscriptChars() {
-  return Number(process.env.MAX_TRANSCRIPT_CHARS ?? 60000);
-}
-
 export function getModelContextTokens(provider: ProviderId, modelId: string, modelContextTokens?: number | null) {
   if (modelContextTokens) return modelContextTokens;
   const model = MODEL_CATALOG[provider]?.find((m) => m.id === modelId);

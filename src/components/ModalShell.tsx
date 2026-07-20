@@ -9,14 +9,15 @@ type ModalShellProps = {
   labelledBy?: string;
   describedBy?: string;
   nested?: boolean;
+  backdropClassName?: string;
   onClose: () => void;
 };
 
-export function ModalShell({ children, className, labelledBy, describedBy, nested, onClose }: ModalShellProps) {
+export function ModalShell({ children, className, labelledBy, describedBy, nested, backdropClassName = "", onClose }: ModalShellProps) {
   const { dialogRef, handleBackdropClick } = useModalBehavior(onClose);
 
   return (
-    <div className={`modal-backdrop${nested ? " nested-backdrop" : ""}`} onClick={handleBackdropClick}>
+    <div className={`modal-backdrop${nested ? " nested-backdrop" : ""}${backdropClassName ? ` ${backdropClassName}` : ""}`} onClick={handleBackdropClick}>
       <section
         ref={dialogRef}
         className={className}

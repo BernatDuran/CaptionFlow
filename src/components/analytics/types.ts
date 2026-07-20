@@ -1,10 +1,15 @@
-import type { AnalyticsDimensionKey, AnalyticsRecord } from "../../shared/analytics";
+import type { AnalyticsDashboardConfig, AnalyticsDimensionKey, AnalyticsRecord } from "../../shared/analytics";
 
 export type AnalyticsDatasetResponse = {
   generatedAt: string;
   records?: AnalyticsRecord[];
   unavailableUsageRuns?: number;
   unchanged?: boolean;
+};
+
+export type AnalyticsSettingsResponse = {
+  analyticsEnabled: boolean;
+  dashboards: AnalyticsDashboardConfig[];
 };
 
 export type ChartClickPayload = {

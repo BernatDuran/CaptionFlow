@@ -267,8 +267,8 @@ export function useProcessJob({ onCompleted }: UseProcessJobInput = {}) {
           setPendingProcessConfirmation({
             title: "Limites de contexto desconocidos",
             message:
-              "El modelo seleccionado no tiene limites de contexto registrados. Puedes continuar, pero el proceso podria fallar si la transcripcion es muy larga.",
-            primaryLabel: "Continuar"
+              "El modelo seleccionado no informa de su limite de contexto. Puedes enviar la transcripcion completa, pero podria consumir tokens y el proveedor podria rechazarla si supera su capacidad.",
+            primaryLabel: "Continuar de todos modos"
           });
           return;
         }

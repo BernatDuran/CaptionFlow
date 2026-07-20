@@ -2,6 +2,7 @@ import { AppError, type GenerateTextInput } from "../../types";
 import { getApiKey } from "../../config/configService";
 import { normalizeOpenAIUsage, type OpenAIUsagePayload } from "../usage";
 import { fetchWithPolicy } from "../requestPolicy";
+import { getModelCapabilities } from "../../config/modelCapabilities";
 
 type OpenAIResponse = {
   output_text?: string;
@@ -32,6 +33,19 @@ export function extractOpenAIText(data: OpenAIResponse) {
     .trim();
 }
 
+export function buildOpenAIResponseInput(input: GenerateTextInput) {
+  const body: { model: string; input: string; temperature?: number } = {
+    model: input.model,
+    input: input.prompt
+  };
+
+  if (getModelCapabilities("openai", input.model).supportsTemperature) {
+    body.temperature = input.temperature;
+  }
+
+  return body;
+}
+
 function getEmptyOpenAIMessage(data: OpenAIResponse) {
   if (data.status === "incomplete") {
     const reason = data.incomplete_details?.reason ? ` Motivo: ${data.incomplete_details.reason}.` : "";
@@ -58,11 +72,7 @@ export async function generateOpenAIText(input: GenerateTextInput) {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({
-      model: input.model,
-      input: input.prompt,
-      temperature: input.temperature
-    })
+    body: JSON.stringify(buildOpenAIResponseInput(input))
   }, { provider: "OpenAI", signal: input.signal });
 
   const data = (await response.json().catch(() => ({}))) as OpenAIResponse;

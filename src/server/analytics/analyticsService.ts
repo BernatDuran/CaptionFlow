@@ -112,7 +112,6 @@ export function normalizeHistoryItemForAnalytics(item: HistoryItem): AnalyticsRe
 
   return records;
 }
-
 let datasetCache: Awaited<ReturnType<typeof buildAnalyticsDataset>> | null = null;
 
 function buildAnalyticsDataset(items: HistoryItem[], history: Awaited<ReturnType<typeof readHistoryAggregates>>) {
@@ -126,7 +125,6 @@ function buildAnalyticsDataset(items: HistoryItem[], history: Awaited<ReturnType
     summary: history
   };
 }
-
 export async function listAnalyticsDataset(knownGeneratedAt?: string) {
   const history = await readHistoryAggregates();
   if (knownGeneratedAt && knownGeneratedAt === history.generatedAt) {
@@ -209,12 +207,21 @@ export async function readAnalyticsDashboards(): Promise<AnalyticsDashboardConfi
 }
 
 export async function createAnalyticsDashboard(input: Partial<AnalyticsDashboardConfig>) {
-  const dashboard = sanitizeDashboard(input);
+  let dashboard = sanitizeDashboard(input);
   await updateJsonFile<Partial<AnalyticsDashboardConfig>[]>(
     getDashboardsPath(),
     "La configuracion de dashboards",
     [],
-    (dashboards) => [...dashboards, dashboard]
+    (stored) => {
+      const dashboards = stored.map((entry) => sanitizeDashboard(entry));
+      const existingIndex = dashboards.findIndex((entry) => entry.id === dashboard.id);
+      if (existingIndex < 0) return [...dashboards, dashboard];
+
+      dashboard = sanitizeDashboard(input, dashboards[existingIndex]);
+      const next = [...dashboards];
+      next[existingIndex] = dashboard;
+      return next;
+    }
   );
   return dashboard;
 }
@@ -231,13 +238,4 @@ export async function updateAnalyticsDashboard(id: string, input: Partial<Analyt
     return next;
   });
   return dashboard;
-}
-
-export async function deleteAnalyticsDashboard(id: string) {
-  await updateJsonFile<Partial<AnalyticsDashboardConfig>[]>(getDashboardsPath(), "La configuracion de dashboards", [], (stored) => {
-    const dashboards = stored.map((entry) => sanitizeDashboard(entry));
-    const next = dashboards.filter((dashboard) => dashboard.id !== id);
-    if (next.length === dashboards.length) throw new Error("Dashboard no encontrado.");
-    return next;
-  });
 }

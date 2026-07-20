@@ -11,6 +11,7 @@ type DiagramResult = Awaited<ReturnType<typeof generateDiagramFromResult>>;
 
 export type DiagramJobSnapshot = {
   id: string;
+  clientRequestId?: string;
   status: DiagramJobStatus;
   step: string;
   result?: DiagramResult;
@@ -20,7 +21,7 @@ export type DiagramJobSnapshot = {
   updatedAt: string;
 };
 
-type DiagramJobInput = { filename: string; promptId: string };
+type DiagramJobInput = { filename: string; promptId: string; clientRequestId?: string };
 type StoredDiagramJobs = {
   version: 1;
   savedAt: string;
@@ -166,10 +167,14 @@ function drainQueue() {
 export async function startDiagramJob(input: DiagramJobInput) {
   await ensureJobsLoaded();
   cleanup();
+  if (input.clientRequestId) {
+    const existing = [...jobs.values()].find((job) => job.clientRequestId === input.clientRequestId);
+    if (existing) return existing;
+  }
   if (queue.length >= MAX_QUEUED) throw new AppError("DIAGRAM_QUEUE_FULL", "Hay demasiados diagramas pendientes.", 503);
   const id = randomUUID();
   const createdAt = now();
-  jobs.set(id, { id, status: "queued", step: "En cola", createdAt, updatedAt: createdAt });
+  jobs.set(id, { id, clientRequestId: input.clientRequestId, status: "queued", step: "En cola", createdAt, updatedAt: createdAt });
   inputs.set(id, input);
   controllers.set(id, new AbortController());
   queue.push(id);
@@ -183,6 +188,14 @@ export async function getDiagramJob(id: string) {
   await ensureJobsLoaded();
   cleanup();
   const job = jobs.get(id);
+  if (!job) throw new AppError("DIAGRAM_JOB_NOT_FOUND", "No se encontro el trabajo de diagrama.", 404);
+  return job;
+}
+
+export async function getDiagramJobByClientRequestId(clientRequestId: string) {
+  await ensureJobsLoaded();
+  cleanup();
+  const job = [...jobs.values()].find((entry) => entry.clientRequestId === clientRequestId);
   if (!job) throw new AppError("DIAGRAM_JOB_NOT_FOUND", "No se encontro el trabajo de diagrama.", 404);
   return job;
 }

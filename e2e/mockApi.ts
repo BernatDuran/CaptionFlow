@@ -1,11 +1,14 @@
 import type { Page, Route } from "@playwright/test";
+import type { AnalyticsDashboardConfig } from "../src/shared/analytics";
 
 export type MockApiState = {
-  processMode?: "complete" | "running" | "interrupted";
+  processMode?: "complete" | "running" | "interrupted" | "unknownLimits";
   processPolls: number;
+  processAllowsUnknownLimits: boolean;
   retried: boolean;
   cancelled: boolean;
   diagramPolls: number;
+  analyticsRecordCount?: 1 | 2;
 };
 
 const result = {
@@ -62,11 +65,14 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
   const state: MockApiState = {
     processMode: "complete",
     processPolls: 0,
+    processAllowsUnknownLimits: false,
     retried: false,
     cancelled: false,
     diagramPolls: 0,
+    analyticsRecordCount: 2,
     ...input
   };
+  let dashboards: AnalyticsDashboardConfig[] = [];
 
   await page.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
     const request = route.request();
@@ -90,7 +96,30 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
       return json(route, { activeProvider: "openai", selectedModels: { openai: "gpt-4.1-mini" }, minimumModelContextTokens: 4000, analyticsEnabled: true });
     }
     if (pathname === "/api/analytics/settings") {
-      return json(route, { analyticsEnabled: true, dashboards: [] });
+      return json(route, { analyticsEnabled: true, dashboards });
+    }
+    if (pathname === "/api/analytics/dashboards" && method === "POST") {
+      const body = JSON.parse(request.postData() || "{}") as Pick<AnalyticsDashboardConfig, "id" | "name" | "charts">;
+      const now = "2026-07-20T10:00:00.000Z";
+      const dashboard: AnalyticsDashboardConfig = {
+        id: body.id || "dashboard-principal",
+        name: body.name,
+        charts: body.charts,
+        createdAt: now,
+        updatedAt: now
+      };
+      const index = dashboards.findIndex((item) => item.id === dashboard.id);
+      dashboards = index < 0 ? [...dashboards, dashboard] : dashboards.map((item, itemIndex) => itemIndex === index ? dashboard : item);
+      return json(route, { dashboard }, 201);
+    }
+    if (pathname.startsWith("/api/analytics/dashboards/") && method === "PUT") {
+      const id = decodeURIComponent(pathname.split("/").pop() || "");
+      const body = JSON.parse(request.postData() || "{}") as Pick<AnalyticsDashboardConfig, "name" | "charts">;
+      const existing = dashboards.find((item) => item.id === id);
+      if (!existing) return json(route, { error: { code: "NOT_FOUND", message: "Dashboard no encontrado." } }, 404);
+      const dashboard = { ...existing, ...body, updatedAt: "2026-07-20T10:01:00.000Z" };
+      dashboards = dashboards.map((item) => item.id === id ? dashboard : item);
+      return json(route, { dashboard });
     }
     if (pathname === "/api/history") {
       return json(route, {
@@ -111,10 +140,20 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
           processingDurationMs: 8000, videoDurationSeconds: 600, transcriptWords: 1200, outputWords: 240, documentCount: 1,
           tokensPerVideoMinute: 240, tokensPerInputWord: 2, tokensPerOutputWord: 10, processingSecondsPerVideoMinute: 0.8,
           outputWordsPerInputWord: 0.2, unavailableUsageRuns: 0
-        }]
+        }, ...(state.analyticsRecordCount === 2 ? [{
+          filename: "documento-segundo.md", title: "Guia", videoTitle: "Segundo video", videoUrl: "https://www.youtube.com/watch?v=lmnopqrstuv",
+          channelName: "Canal remoto", provider: "openai", model: "gpt-4.1-mini", promptName: "Resumen", artifactType: "all",
+          hasDiagram: true, diagramCount: 1, diagramKinds: ["flowchart"], processedAt: "2026-06-19T10:00:00.000Z", month: "2026-06",
+          transcriptLanguage: "es", transcriptSource: "official", totalTokens: 1800, inputTokens: 1500, outputTokens: 300,
+          processingDurationMs: 6000, videoDurationSeconds: 480, transcriptWords: 900, outputWords: 180, documentCount: 1,
+          tokensPerVideoMinute: 225, tokensPerInputWord: 2, tokensPerOutputWord: 10, processingSecondsPerVideoMinute: 0.75,
+          outputWordsPerInputWord: 0.2, unavailableUsageRuns: 0
+        }] : [])]
       });
     }
     if (pathname === "/api/process" && method === "POST") {
+      const body = JSON.parse(request.postData() || "{}") as { allowUnknownLimits?: boolean };
+      state.processAllowsUnknownLimits = Boolean(body.allowUnknownLimits);
       return json(route, { jobId: "job-process", status: "queued", step: "En cola" }, 202);
     }
     if (pathname === "/api/process/job-process/retry" && method === "POST") {
@@ -132,6 +171,18 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
       }
       if (state.processMode === "running" && !state.cancelled) {
         return json(route, { id: "job-process", status: "running", step: "Enviando a IA (5/6)" });
+      }
+      if (state.processMode === "unknownLimits" && !state.processAllowsUnknownLimits) {
+        return json(route, {
+          id: "job-process",
+          status: "error",
+          step: "Error",
+          canRetry: true,
+          error: {
+            code: "UNKNOWN_LIMITS",
+            message: "El modelo seleccionado no tiene limites de contexto registrados."
+          }
+        });
       }
       return json(route, { id: "job-process", status: state.cancelled ? "cancelled" : "completed", step: state.cancelled ? "Cancelado" : "Completado", result: state.cancelled ? undefined : result });
     }

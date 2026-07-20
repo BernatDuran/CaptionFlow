@@ -1,0 +1,70 @@
+.text-display-modal {
+  width: min(800px, 90vw);
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.text-display-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.text-display-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: 12px;
+}
+
+.text-display-chips .group-chip {
+  padding: 2px 8px;
+  border-radius: 12px;
+  color: var(--color-text-muted-strong);
+  background: var(--color-border-soft);
+  font-size: 12px;
+}
+
+.text-display-content {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: var(--space-4);
+  color: var(--color-text-label);
+  background: var(--color-surface-subtle);
+  font-family: "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.text-display-content.is-markdown {
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  white-space: normal;
+}
+
+.text-display-markdown {
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+}
+
+.text-display-footer { margin-top: var(--space-5); }
+
+.text-display-modal .small-action-button,
+.text-display-modal .text-display-footer button {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.text-display-modal .small-action-button svg {
+  width: 13px;
+  height: 13px;
+}

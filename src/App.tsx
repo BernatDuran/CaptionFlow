@@ -4,12 +4,7 @@ import { apiFetch } from "./api/client";
 import type { ProcessResult } from "./api/types";
 import { ProcessingStatus } from "./components/ProcessingStatus";
 import { PromptSelector } from "./components/PromptSelector";
-import { ResultPreview } from "./components/ResultPreview";
-import { SettingsModal } from "./components/SettingsModal";
 import { HistoryPanel } from "./components/HistoryPanel";
-import { DiagramModal } from "./components/DiagramModal";
-import { PromptEditorModal } from "./components/PromptEditorModal";
-import { TextDisplayModal } from "./components/TextDisplayModal";
 import { Button, IconButton } from "./components/ui";
 import { ExistingDiagramConfirmDialog, ProcessConfirmationDialog } from "./components/AppDialogs";
 import { AppErrorSummary } from "./components/AppErrorSummary";
@@ -27,6 +22,15 @@ import { useTheme } from "./hooks/useTheme";
 const AnalyticsDashboard = lazy(() =>
   import("./components/AnalyticsDashboard").then((module) => ({ default: module.AnalyticsDashboard }))
 );
+const SettingsModal = lazy(() => import("./components/SettingsModal").then((module) => ({ default: module.SettingsModal })));
+const ResultPreview = lazy(() => import("./components/ResultPreview").then((module) => ({ default: module.ResultPreview })));
+const DiagramModal = lazy(() => import("./components/DiagramModal").then((module) => ({ default: module.DiagramModal })));
+const PromptEditorModal = lazy(() => import("./components/PromptEditorModal").then((module) => ({ default: module.PromptEditorModal })));
+const TextDisplayModal = lazy(() => import("./components/TextDisplayModal").then((module) => ({ default: module.TextDisplayModal })));
+
+function LazyFeatureFallback() {
+  return <div className="feature-loading" role="status">Cargando...</div>;
+}
 
 export function App() {
   const [youtubeUrl, setYoutubeUrl] = useState("");
@@ -217,27 +221,31 @@ export function App() {
 
       {result ? (
         <FeatureErrorBoundary feature="la vista del documento" onRetry={() => setResult(null)}>
-          <ResultPreview
-            result={result}
-            onClose={() => setResult(null)}
-            onDiagram={diagramActions.handleDiagram}
-            onViewPrompt={textModal.handleViewPrompt}
-            onViewTranscript={textModal.handleViewTranscript}
-            diagramPrompts={diagramPrompts}
-            historyItem={history.find((item) => item.filename === result.filename)}
-            isDiagramLoading={Boolean(diagramActions.diagramFilename)}
-          />
+          <Suspense fallback={<LazyFeatureFallback />}>
+            <ResultPreview
+              result={result}
+              onClose={() => setResult(null)}
+              onDiagram={diagramActions.handleDiagram}
+              onViewPrompt={textModal.handleViewPrompt}
+              onViewTranscript={textModal.handleViewTranscript}
+              diagramPrompts={diagramPrompts}
+              historyItem={history.find((item) => item.filename === result.filename)}
+              isDiagramLoading={Boolean(diagramActions.diagramFilename)}
+            />
+          </Suspense>
         </FeatureErrorBoundary>
       ) : null}
 
       {diagramActions.diagram ? (
         <FeatureErrorBoundary feature="el diagrama" onRetry={diagramActions.closeDiagram}>
-          <DiagramModal
-            title={diagramActions.diagram.title}
-            mermaidCode={diagramActions.diagram.mermaidCode}
-            warning={diagramActions.diagram.warning}
-            onClose={diagramActions.closeDiagram}
-          />
+          <Suspense fallback={<LazyFeatureFallback />}>
+            <DiagramModal
+              title={diagramActions.diagram.title}
+              mermaidCode={diagramActions.diagram.mermaidCode}
+              warning={diagramActions.diagram.warning}
+              onClose={diagramActions.closeDiagram}
+            />
+          </Suspense>
         </FeatureErrorBoundary>
       ) : null}
 
@@ -255,26 +263,32 @@ export function App() {
       />
 
       {customPrompt.isEditorModalOpen ? (
-        <PromptEditorModal
-          initialPrompt={customPrompt.customPromptContent}
-          onSave={customPrompt.handleSaveCustomPrompt}
-          onClose={customPrompt.resetCustomPrompt}
-        />
+        <Suspense fallback={<LazyFeatureFallback />}>
+          <PromptEditorModal
+            initialPrompt={customPrompt.customPromptContent}
+            onSave={customPrompt.handleSaveCustomPrompt}
+            onClose={customPrompt.resetCustomPrompt}
+          />
+        </Suspense>
       ) : null}
 
       {textModal.textModalConfig ? (
-        <TextDisplayModal {...textModal.textModalConfig} onClose={textModal.closeTextModal} />
+        <Suspense fallback={<LazyFeatureFallback />}>
+          <TextDisplayModal {...textModal.textModalConfig} onClose={textModal.closeTextModal} />
+        </Suspense>
       ) : null}
 
       {isSettingsOpen ? (
-        <SettingsModal
-          onClose={() => setIsSettingsOpen(false)}
-          onPromptsChanged={loadPrompts}
-          onSettingsChanged={(settings) => {
-            setIsAnalyticsEnabled(Boolean(settings.analyticsEnabled));
-            void loadProviderSummary();
-          }}
-        />
+        <Suspense fallback={<LazyFeatureFallback />}>
+          <SettingsModal
+            onClose={() => setIsSettingsOpen(false)}
+            onPromptsChanged={loadPrompts}
+            onSettingsChanged={(settings) => {
+              setIsAnalyticsEnabled(Boolean(settings.analyticsEnabled));
+              void loadProviderSummary();
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {diagramActions.diagramFilename || diagramActions.canRetryDiagram ? (

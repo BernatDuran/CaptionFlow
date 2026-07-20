@@ -2,6 +2,10 @@
   .analytics-kpi-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+
+  .analytics-single-record-summary dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 1100px) {
@@ -9,9 +13,6 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .analytics-builder-layout {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 760px) {
@@ -52,14 +53,6 @@
     font-size: 30px;
   }
 
-  .analytics-tabs {
-    width: 100%;
-  }
-
-  .analytics-tabs button {
-    flex: 1;
-  }
-
   .analytics-view-pill {
     justify-self: start;
   }
@@ -81,10 +74,7 @@
     font-size: 17px;
   }
 
-  .analytics-chart-grid,
-  .analytics-builder-layout,
-  .analytics-builder-controls,
-  .analytics-chart-form {
+  .analytics-chart-grid {
     grid-template-columns: 1fr;
   }
 
@@ -120,18 +110,8 @@
     height: calc(100vh - 20px);
   }
 
-  .analytics-builder-header {
-    display: grid;
-    align-items: start;
-  }
-
-  .analytics-builder-actions {
-    justify-content: stretch;
-  }
-
-  .analytics-builder-actions .secondary-button,
-  .analytics-builder-actions .primary-button {
-    flex: 1;
+  .analytics-single-record-summary dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .settings-option-card {

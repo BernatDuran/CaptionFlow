@@ -1,0 +1,8 @@
+.feature-loading {
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 750;
+}

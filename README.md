@@ -73,7 +73,6 @@ NANOGPT_API_KEY=
 
 # Opcional
 PORT=8787
-MAX_TRANSCRIPT_CHARS=60000
 AI_REQUEST_TIMEOUT_MS=180000
 AI_MAX_RETRIES=2
 MAX_CONCURRENT_JOBS=2
@@ -141,6 +140,7 @@ npm run dev:server # Solo API Express con watch
 npm run dev:client # Solo cliente Vite
 npm run typecheck  # TypeScript sin emitir archivos
 npm test           # Tests unitarios
+npm run test:e2e   # Instala Chromium si falta y ejecuta recorridos E2E
 npm run build      # Typecheck + build de cliente Vite
 ```
 
@@ -292,9 +292,9 @@ Incluye:
 - Scatterplot con ejes configurables y agrupacion por leyenda.
 - Heatmap con doble dimension.
 - Pie chart para distribuciones.
-- Click en graficos para filtrar.
+- Click en graficos para filtrar, con tabla de datos y descripcion accesibles por teclado.
 
-La API tambien incluye endpoints para crear, actualizar y eliminar configuraciones de dashboards.
+La configuracion del dashboard principal se guarda automaticamente en local.
 
 ## API local
 
@@ -326,8 +326,11 @@ GET    /api/analytics/settings
 GET    /api/analytics/dataset
 POST   /api/analytics/dashboards
 PUT    /api/analytics/dashboards/:id
-DELETE /api/analytics/dashboards/:id
 ```
+
+## Pruebas contractuales de proveedores (opcionales)
+
+Las pruebas locales no llaman a proveedores externos. Para comprobar manualmente la integracion de OpenAI con una clave aislada de pruebas, define `OPENAI_CONTRACT_TEST_API_KEY`; opcionalmente, `OPENAI_CONTRACT_TEST_MODEL`. Sin esa clave, la prueba se omite.
 
 ## Seguridad y datos locales
 
