@@ -1,10 +1,10 @@
 import PDFDocument from "pdfkit";
 import { PdfAstRenderer } from "./PdfAstRenderer";
-import { defaultTheme } from "./pdfTheme";
+import { getPdfTheme } from "./pdfTheme";
 
-export function markdownToPdfBuffer(markdown: string, title: string): Promise<Buffer> {
+export function markdownToPdfBuffer(markdown: string, title: string, themeId?: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const theme = defaultTheme;
+    const theme = getPdfTheme(themeId);
     const buffers: Buffer[] = [];
     const doc = new PDFDocument({
       size: "A4",

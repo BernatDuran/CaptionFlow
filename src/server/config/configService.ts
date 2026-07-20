@@ -4,6 +4,7 @@ import path from "node:path";
 import dotenv from "dotenv";
 import { MODEL_CATALOG } from "./modelCatalog";
 import { AppError, type LocalSettings, type ProviderId } from "../types";
+import { atomicWriteJson, readJsonFile } from "../storage/safeStorage";
 
 dotenv.config();
 
@@ -120,7 +121,10 @@ export function getCachedSettings(): LocalSettings {
       return cachedSettings;
     }
   } catch (err) {
-    // Silently fall back to defaults
+    if (err instanceof SyntaxError) {
+      throw new AppError("DATA_CORRUPT", "La configuracion local existe, pero su contenido esta corrupto. Revisa local.settings.json o su copia .bak.", 500);
+    }
+    throw err;
   }
 
   cachedSettings = defaults;
@@ -131,16 +135,14 @@ export async function readLocalSettings(): Promise<LocalSettings> {
   const activeProvider = getConfiguredProvider();
   const defaults = defaultLocalSettings(activeProvider);
 
-  try {
-    const raw = await fs.readFile(SETTINGS_PATH, "utf8");
-    const parsed = JSON.parse(raw) as Partial<LocalSettings>;
-    const settings = normalizeLocalSettings(parsed, defaults, activeProvider);
-    cachedSettings = settings;
-    return settings;
-  } catch {
+  const stored = await readJsonFile<Partial<LocalSettings>>(SETTINGS_PATH, "La configuracion local");
+  if (stored.state === "missing") {
     cachedSettings = defaults;
     return defaults;
   }
+  const settings = normalizeLocalSettings(stored.value, defaults, activeProvider);
+  cachedSettings = settings;
+  return settings;
 }
 
 export async function writeLocalSettings(settings: LocalSettings) {
@@ -157,7 +159,7 @@ export async function writeLocalSettings(settings: LocalSettings) {
     analyticsEnabled: settings.analyticsEnabled ?? false
   };
 
-  await fs.writeFile(SETTINGS_PATH, `${JSON.stringify(safeSettings, null, 2)}\n`, "utf8");
+  await atomicWriteJson(SETTINGS_PATH, safeSettings);
   cachedSettings = safeSettings;
   return safeSettings;
 }

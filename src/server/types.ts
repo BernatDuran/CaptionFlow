@@ -43,6 +43,7 @@ export type GenerateTextInput = {
   model: string;
   prompt: string;
   temperature: number;
+  signal?: AbortSignal;
 };
 
 export type UsageSource = "provider_reported" | "unavailable";
@@ -201,6 +202,16 @@ export type AppErrorCode =
   | "TRANSCRIPT_TOO_LONG"
   | "FILE_NOT_FOUND"
   | "PROCESS_JOB_NOT_FOUND"
+  | "PROCESS_CANCELLED"
+  | "PROCESS_QUEUE_FULL"
+  | "PROCESS_NOT_RETRYABLE"
+  | "DIAGRAM_JOB_NOT_FOUND"
+  | "DIAGRAM_QUEUE_FULL"
+  | "DIAGRAM_TIMEOUT"
+  | "DIAGRAM_NOT_RETRYABLE"
+  | "INVALID_DIAGRAM"
+  | "DATA_CORRUPT"
+  | "RATE_LIMITED"
   | "UNKNOWN_LIMITS"
   | "TOKEN_LIMIT_EXCEEDED"
   | "VALIDATION_ERROR";

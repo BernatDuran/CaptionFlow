@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import type { ModelOption, ProviderId } from "../api/types";
 import { formatModelDisplayId } from "../utils/formatters";
@@ -29,6 +29,23 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
   const [query, setQuery] = useState("");
   const [showEmptyNotice, setShowEmptyNotice] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const listboxId = useId();
+
+  function handleListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      setIsOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const choices = [...(rootRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') || [])];
+    if (!choices.length) return;
+    event.preventDefault();
+    const current = choices.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === "ArrowDown" ? (current + 1) % choices.length : (current - 1 + choices.length) % choices.length;
+    choices[next].focus();
+  }
 
   useEffect(() => {
     function handleClick(event: MouseEvent) {
@@ -85,9 +102,22 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
   return (
     <div className="model-combobox" ref={rootRef}>
       <button
+        ref={triggerRef}
         className="model-combobox-trigger"
         type="button"
         disabled={disabled}
+        aria-label="Seleccionar modelo"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls={listboxId}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" && models.length > 0) {
+            event.preventDefault();
+            setIsOpen(true);
+            requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>('[role="option"]')?.focus());
+          }
+          if (event.key === "Escape") setIsOpen(false);
+        }}
         onClick={() => {
           if (models.length === 0) {
             setIsOpen(false);
@@ -111,7 +141,7 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
       ) : null}
 
       {isOpen ? (
-        <div className="model-combobox-popover" role="listbox">
+        <div id={listboxId} className="model-combobox-popover" role="listbox" aria-label="Modelos disponibles" onKeyDown={handleListKeyDown}>
           <label className="model-search">
             <Search size={16} />
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar modelo..." autoFocus />
@@ -126,6 +156,7 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
                   type="button"
                   role="option"
                   aria-selected={model.id === value}
+                  tabIndex={model.id === value ? 0 : -1}
                   onClick={() => {
                     onChange(model.id);
                     setIsOpen(false);

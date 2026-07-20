@@ -2,6 +2,8 @@ node_modules
 dist
 .vite
 coverage
+test-results
+playwright-report
 bin/yt-dlp.exe
 bin/yt-dlp
 .env
@@ -9,10 +11,12 @@ bin/yt-dlp
 !.env.example
 config/local.settings.json
 config/analytics.dashboards.json
+config/*.bak
 output
 transcripts
 results
 *.log
+logs/
 iniciar_captionflow.bat
 .tmp
 tmp

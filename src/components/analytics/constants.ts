@@ -52,5 +52,14 @@ export const DEFAULT_ANALYTICS_CHARTS: AnalyticsChartConfig[] = [
     dimension: "provider",
     metric: "totalTokens",
     aggregation: "sum"
+  },
+  {
+    id: "default-prompt-efficiency",
+    title: "Eficiencia por prompt",
+    chartType: "bar-horizontal",
+    dimension: "promptName",
+    metric: "outputWordsPerInputWord",
+    legendDimension: "model",
+    aggregation: "average"
   }
 ];

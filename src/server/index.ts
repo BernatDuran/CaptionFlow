@@ -19,8 +19,8 @@ import {
 } from "./files/fileService";
 import { markdownToPdfBuffer } from "./files/pdfService";
 import { listDiagramPrompts, listPrompts, savePrompt, deletePrompt } from "./prompts/promptService";
-import { generateDiagramFromResult } from "./processing/diagramService";
-import { getProcessJob, startProcessJob } from "./processing/jobService";
+import { cancelProcessJob, getProcessJob, getProcessJobByClientRequestId, retryProcessJob, startProcessJob } from "./processing/jobService";
+import { cancelDiagramJob, getDiagramJob, retryDiagramJob, startDiagramJob } from "./processing/diagramJobService";
 import { AppError, type LocalSettings, type ProviderId } from "./types";
 import { getApiKey, readLocalSettings, reloadEnvironment, writeLocalSettings } from "./config/configService";
 import {
@@ -30,8 +30,20 @@ import {
   readAnalyticsDashboards,
   updateAnalyticsDashboard
 } from "./analytics/analyticsService";
+import { createRateLimiter } from "./rateLimit";
+import {
+  assertDashboardPayload,
+  parseFilename,
+  parseId,
+  parseProcessInput,
+  parsePromptInput,
+  parseSettingsInput,
+  parseStringArray
+} from "./validation";
+import { listHistoryPage, type HistoryQuery } from "./history/historyService";
+import { logServerError } from "./logger";
 
-const app = express();
+export const app = express();
 const port = Number(process.env.PORT || 8787);
 const host = process.env.HOST || "127.0.0.1";
 const allowedOrigins = new Set([
@@ -51,6 +63,8 @@ app.use(cors({
   }
 }));
 app.use(express.json({ limit: "1mb" }));
+app.use("/api", createRateLimiter({ windowMs: 60_000, max: 300 }));
+const processRateLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
 
 function isProvider(value: unknown): value is ProviderId {
   return value === "openai" || value === "google" || value === "nanogpt";
@@ -99,12 +113,12 @@ app.get("/api/prompts", async (_req, res) => {
 });
 
 app.post("/api/prompts", async (req, res) => {
-  const prompt = await savePrompt(req.body);
+  const prompt = await savePrompt(parsePromptInput(req.body));
   res.json({ prompt });
 });
 
 app.delete("/api/prompts/:id", async (req, res) => {
-  await deletePrompt(req.params.id);
+  await deletePrompt(parseId(req.params.id, "el ID del prompt"));
   res.json({ success: true });
 });
 
@@ -130,17 +144,8 @@ app.get("/api/settings", async (_req, res) => {
 });
 
 app.post("/api/settings", async (req, res) => {
-  const body = req.body as Partial<LocalSettings>;
-  const outputRootDir = typeof body.outputRootDir === "string" ? body.outputRootDir.trim() : undefined;
-  if (!isProvider(body.activeProvider)) {
-    throw new AppError("PROVIDER_NOT_CONFIGURED", "Proveedor no válido.", 400);
-  }
-
-  const selectedModels = body.selectedModels || {};
-  const activeModel = selectedModels[body.activeProvider];
-  if (!activeModel) {
-    throw new AppError("MODEL_MISSING", "Selecciona un modelo para el proveedor activo.", 400);
-  }
+  const body = parseSettingsInput(req.body);
+  const outputRootDir = body.outputRootDir;
 
   if (outputRootDir) {
     try {
@@ -152,7 +157,7 @@ app.post("/api/settings", async (req, res) => {
 
   const saved = await writeLocalSettings({
     activeProvider: body.activeProvider,
-    selectedModels,
+    selectedModels: body.selectedModels,
     minimumModelContextTokens: body.minimumModelContextTokens,
     outputRootDir,
     analyticsEnabled: body.analyticsEnabled
@@ -188,22 +193,25 @@ app.get("/api/analytics/settings", async (_req, res) => {
   });
 });
 
-app.get("/api/analytics/dataset", async (_req, res) => {
-  res.json(await listAnalyticsDataset());
+app.get("/api/analytics/dataset", async (req, res) => {
+  const knownGeneratedAt = typeof req.query.since === "string" ? req.query.since.slice(0, 40) : undefined;
+  res.json(await listAnalyticsDataset(knownGeneratedAt));
 });
 
 app.post("/api/analytics/dashboards", async (req, res) => {
   try {
-    res.status(201).json({ dashboard: await createAnalyticsDashboard(req.body) });
+    res.status(201).json({ dashboard: await createAnalyticsDashboard(assertDashboardPayload(req.body)) });
   } catch (err) {
+    if (err instanceof AppError) throw err;
     throw new AppError("VALIDATION_ERROR", err instanceof Error ? err.message : "No se pudo guardar el dashboard.", 400);
   }
 });
 
 app.put("/api/analytics/dashboards/:id", async (req, res) => {
   try {
-    res.json({ dashboard: await updateAnalyticsDashboard(req.params.id, req.body) });
+    res.json({ dashboard: await updateAnalyticsDashboard(parseId(req.params.id), assertDashboardPayload(req.body)) });
   } catch (err) {
+    if (err instanceof AppError) throw err;
     throw new AppError("VALIDATION_ERROR", err instanceof Error ? err.message : "No se pudo actualizar el dashboard.", 400);
   }
 });
@@ -213,35 +221,53 @@ app.delete("/api/analytics/dashboards/:id", async (req, res) => {
     await deleteAnalyticsDashboard(req.params.id);
     res.json({ success: true });
   } catch (err) {
+    if (err instanceof AppError) throw err;
     throw new AppError("VALIDATION_ERROR", err instanceof Error ? err.message : "No se pudo eliminar el dashboard.", 400);
   }
 });
 
-app.post("/api/process", async (req, res) => {
-  const { youtubeUrl, promptId, customPromptContent, allowUnknownLimits } = req.body as {
-    youtubeUrl?: string;
-    promptId?: string;
-    customPromptContent?: string;
-    allowUnknownLimits?: boolean;
-  };
-  if (!youtubeUrl || !promptId) {
-    throw new AppError("VALIDATION_ERROR", "Indica una URL de YouTube y un tipo de procesamiento.", 400);
-  }
-
-  const job = startProcessJob({ youtubeUrl, promptId, customPromptContent, allowUnknownLimits });
+app.post("/api/process", processRateLimiter, async (req, res) => {
+  const job = await startProcessJob(parseProcessInput(req.body));
   res.status(202).json({ jobId: job.id, status: job.status, step: job.step });
 });
 
 app.get("/api/process/:jobId", async (req, res) => {
-  res.json(getProcessJob(req.params.jobId));
+  res.json(await getProcessJob(parseId(req.params.jobId, "el ID del proceso")));
+});
+
+app.get("/api/process-requests/:clientRequestId", async (req, res) => {
+  res.json(await getProcessJobByClientRequestId(parseId(req.params.clientRequestId, "el identificador de solicitud")));
+});
+
+app.delete("/api/process/:jobId", async (req, res) => {
+  res.json(await cancelProcessJob(parseId(req.params.jobId, "el ID del proceso")));
+});
+
+app.post("/api/process/:jobId/retry", async (req, res) => {
+  res.status(202).json(await retryProcessJob(parseId(req.params.jobId, "el ID del proceso")));
 });
 
 app.get("/api/history", async (_req, res) => {
-  res.json({ items: await listResultHistory() });
+  const req = _req;
+  const sortKeys = new Set(["processedAt", "uploadDate", "channelName", "durationSeconds", "executionCount"]);
+  const sortDirections = new Set(["asc", "desc"]);
+  const sortKey = String(req.query.sortKey || "processedAt");
+  const sortDirection = String(req.query.sortDirection || "desc");
+  const query: HistoryQuery = {
+    page: Number(req.query.page) || 1,
+    channel: typeof req.query.channel === "string" ? req.query.channel.slice(0, 200) : undefined,
+    model: typeof req.query.model === "string" ? req.query.model.slice(0, 200) : undefined,
+    month: typeof req.query.month === "string" ? req.query.month.slice(0, 7) : undefined,
+    diagram: req.query.diagram === "true",
+    query: typeof req.query.query === "string" ? req.query.query.slice(0, 200) : undefined,
+    sortKey: sortKeys.has(sortKey) ? sortKey as HistoryQuery["sortKey"] : "processedAt",
+    sortDirection: sortDirections.has(sortDirection) ? sortDirection as HistoryQuery["sortDirection"] : "desc"
+  };
+  res.json(await listHistoryPage(query));
 });
 
 app.delete("/api/history/videos", async (req, res) => {
-  const filenames = Array.isArray(req.body?.filenames) ? req.body.filenames.filter((value: unknown) => typeof value === "string") : [];
+  const filenames = parseStringArray(req.body?.filenames, "La lista de documentos");
   res.json(await deleteVideoRecords(filenames));
 });
 
@@ -275,7 +301,7 @@ app.get("/api/pdf/:filename", async (req, res) => {
   const filename = path.basename(req.params.filename);
   const markdown = await readResultFile(filename);
   const title = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim() || filename.replace(/\.md$/i, "");
-  const pdf = await markdownToPdfBuffer(markdown, title);
+  const pdf = await markdownToPdfBuffer(markdown, title, typeof req.query.theme === "string" ? req.query.theme : undefined);
   const pdfFilename = `${sanitizeFilename(filename.replace(/\.md$/i, ""))}.pdf`;
 
   const isPreview = req.query.preview === "true";
@@ -286,12 +312,22 @@ app.get("/api/pdf/:filename", async (req, res) => {
 });
 
 app.post("/api/diagram", async (req, res) => {
-  const { filename, promptId } = req.body as { filename?: string; promptId?: string };
-  if (!filename) {
-    throw new AppError("VALIDATION_ERROR", "Selecciona un documento para generar el diagrama.", 400);
-  }
+  const filename = parseFilename(req.body?.filename);
+  const promptId = req.body?.promptId === undefined ? "flowchart" : parseId(req.body.promptId, "el prompt de diagrama");
+  const job = await startDiagramJob({ filename, promptId });
+  res.status(202).json({ jobId: job.id, status: job.status, step: job.step });
+});
 
-  res.json(await generateDiagramFromResult(filename, promptId || "flowchart"));
+app.get("/api/diagram-jobs/:jobId", async (req, res) => {
+  res.json(await getDiagramJob(parseId(req.params.jobId, "el ID del trabajo de diagrama")));
+});
+
+app.delete("/api/diagram-jobs/:jobId", async (req, res) => {
+  res.json(await cancelDiagramJob(parseId(req.params.jobId, "el ID del trabajo de diagrama")));
+});
+
+app.post("/api/diagram-jobs/:jobId/retry", async (req, res) => {
+  res.status(202).json(await retryDiagramJob(parseId(req.params.jobId, "el ID del trabajo de diagrama")));
 });
 
 app.get("/api/diagram/:filename", async (req, res) => {
@@ -324,8 +360,9 @@ app.get("/api/download/:filename", async (req, res) => {
   res.download(fullPath, path.basename(fullPath));
 });
 
-app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
+app.use(async (error: Error, req: Request, res: Response, _next: NextFunction) => {
   if (error instanceof AppError) {
+    if (error.status >= 500) await logServerError(error, req, error.status);
     res.status(error.status).json({
       error: {
         code: error.code,
@@ -335,7 +372,8 @@ app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     return;
   }
 
-  console.error(error.message);
+  await logServerError(error, req, 500);
+  console.error(error.stack || error.message);
   res.status(500).json({
     error: {
       code: "INTERNAL_ERROR",
@@ -344,6 +382,8 @@ app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
   });
 });
 
-app.listen(port, host, () => {
-  console.log(`CaptionFlow API escuchando en http://${host}:${port}`);
-});
+if (process.env.NODE_ENV !== "test") {
+  app.listen(port, host, () => {
+    console.log(`CaptionFlow API escuchando en http://${host}:${port}`);
+  });
+}

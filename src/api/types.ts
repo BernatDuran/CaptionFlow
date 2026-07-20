@@ -75,9 +75,10 @@ export type ProcessResult = {
 export type ProcessJobResponse = {
   jobId?: string;
   id?: string;
-  status: "queued" | "running" | "completed" | "error";
+  status: "queued" | "running" | "completed" | "error" | "cancelled" | "interrupted";
   step: string;
   detail?: string;
+  canRetry?: boolean;
   result?: ProcessResult;
   error?: {
     code?: string;
@@ -127,6 +128,25 @@ export type HistoryItem = {
   processedAt?: string;
   createdAt: string;
   size: number;
+};
+
+export type HistoryFacet = { value: string; count: number };
+
+export type HistoryPageResponse = {
+  items: HistoryItem[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalPages: number;
+    totalGroups: number;
+    totalItems: number;
+  };
+  summary: { uniqueChannels: number };
+  facets: {
+    channels: HistoryFacet[];
+    models: HistoryFacet[];
+    months: HistoryFacet[];
+  };
 };
 
 export type Settings = {

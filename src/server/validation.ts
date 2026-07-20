@@ -1,0 +1,110 @@
+import { AppError, type LocalSettings, type PromptDefinition, type ProviderId } from "./types";
+
+function invalid(message: string): never {
+  throw new AppError("VALIDATION_ERROR", message, 400);
+}
+
+function object(value: unknown, label = "payload") {
+  if (!value || typeof value !== "object" || Array.isArray(value)) invalid(`El ${label} no es valido.`);
+  return value as Record<string, unknown>;
+}
+
+function string(value: unknown, label: string, options: { max: number; required?: boolean } ) {
+  if (value === undefined || value === null) {
+    if (options.required) invalid(`Falta ${label}.`);
+    return undefined;
+  }
+  if (typeof value !== "string") invalid(`${label} debe ser texto.`);
+  const normalized = value.trim();
+  if (options.required && !normalized) invalid(`Falta ${label}.`);
+  if (normalized.length > options.max) invalid(`${label} supera el limite de ${options.max} caracteres.`);
+  return normalized;
+}
+
+function boolean(value: unknown, label: string) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") invalid(`${label} debe ser verdadero o falso.`);
+  return value;
+}
+
+function number(value: unknown, label: string, min: number, max: number) {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) {
+    invalid(`${label} debe estar entre ${min} y ${max}.`);
+  }
+  return value;
+}
+
+function provider(value: unknown): ProviderId {
+  if (value !== "openai" && value !== "google" && value !== "nanogpt") invalid("Proveedor no valido.");
+  return value;
+}
+
+export function parseProcessInput(value: unknown) {
+  const body = object(value);
+  const clientRequestId = string(body.clientRequestId, "el identificador de solicitud", { max: 120 });
+  return {
+    youtubeUrl: string(body.youtubeUrl, "la URL de YouTube", { max: 2048, required: true }) as string,
+    promptId: string(body.promptId, "el prompt", { max: 120, required: true }) as string,
+    customPromptContent: string(body.customPromptContent, "el prompt personalizado", { max: 100_000 }),
+    allowUnknownLimits: boolean(body.allowUnknownLimits, "allowUnknownLimits"),
+    ...(clientRequestId ? { clientRequestId } : {})
+  };
+}
+
+export function parsePromptInput(value: unknown): Omit<PromptDefinition, "filename"> & { id: string } {
+  const body = object(value);
+  const id = string(body.id, "el ID del prompt", { max: 80, required: true }) as string;
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) invalid("El ID del prompt solo puede contener letras, numeros, guiones y guiones bajos.");
+  return {
+    id,
+    name: string(body.name, "el nombre del prompt", { max: 120, required: true }) as string,
+    description: string(body.description, "la descripcion", { max: 500 }) || "",
+    outputFilenamePrefix: string(body.outputFilenamePrefix, "el prefijo de fichero", { max: 80, required: true }) as string,
+    temperature: number(body.temperature, "La temperatura", 0, 2) ?? 0.3,
+    content: string(body.content, "el contenido del prompt", { max: 100_000, required: true }) as string
+  };
+}
+
+export function parseSettingsInput(value: unknown): LocalSettings {
+  const body = object(value);
+  const activeProvider = provider(body.activeProvider);
+  const rawModels = object(body.selectedModels, "mapa de modelos");
+  const selectedModels: LocalSettings["selectedModels"] = {};
+  for (const key of ["openai", "google", "nanogpt"] as ProviderId[]) {
+    const model = string(rawModels[key], `el modelo de ${key}`, { max: 160 });
+    if (model) selectedModels[key] = model;
+  }
+  if (!selectedModels[activeProvider]) invalid("Selecciona un modelo para el proveedor activo.");
+  return {
+    activeProvider,
+    selectedModels,
+    minimumModelContextTokens: number(body.minimumModelContextTokens, "El contexto minimo", 1_000, 10_000_000),
+    outputRootDir: string(body.outputRootDir, "la ruta de almacenamiento", { max: 2048 }),
+    analyticsEnabled: boolean(body.analyticsEnabled, "analyticsEnabled")
+  };
+}
+
+export function parseFilename(value: unknown) {
+  const filename = string(value, "el nombre de fichero", { max: 180, required: true }) as string;
+  if (!filename.toLowerCase().endsWith(".md")) invalid("El documento debe ser un fichero Markdown.");
+  return filename;
+}
+
+export function parseId(value: unknown, label = "el identificador") {
+  return string(value, label, { max: 120, required: true }) as string;
+}
+
+export function parseStringArray(value: unknown, label: string, maxItems = 100) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > maxItems) invalid(`${label} no es valido.`);
+  return value.map((item) => string(item, label, { max: 180, required: true }) as string);
+}
+
+export function assertDashboardPayload(value: unknown) {
+  const body = object(value);
+  string(body.name, "el nombre del dashboard", { max: 80 });
+  if (body.charts !== undefined && (!Array.isArray(body.charts) || body.charts.length > 24)) {
+    invalid("Un dashboard puede contener como maximo 24 graficos.");
+  }
+  return body;
+}

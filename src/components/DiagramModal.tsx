@@ -6,6 +6,7 @@ import { ModalHeader, ModalShell } from "./ModalShell";
 type DiagramModalProps = {
   title: string;
   mermaidCode: string;
+  warning?: string;
   onClose: () => void;
 };
 
@@ -38,7 +39,7 @@ function getBaseScale(input: { type: string; width: number; height: number; avai
   return Math.min(8, Math.max(0.3, fitAll * 0.94));
 }
 
-export function DiagramModal({ title, mermaidCode, onClose }: DiagramModalProps) {
+export function DiagramModal({ title, mermaidCode, warning, onClose }: DiagramModalProps) {
   const titleId = useId();
   const descriptionId = useId();
   const [svg, setSvg] = useState("");
@@ -66,16 +67,23 @@ export function DiagramModal({ title, mermaidCode, onClose }: DiagramModalProps)
     import("mermaid")
       .then((module) => {
         const mermaid = module.default;
+        const isDark = document.documentElement.dataset.theme === "dark";
         mermaid.initialize({
           startOnLoad: false,
           securityLevel: "strict",
           theme: "base",
           themeVariables: {
             fontFamily: "Inter, Segoe UI, sans-serif",
-            primaryColor: "#eff6ff",
-            primaryBorderColor: "#2563eb",
-            primaryTextColor: "#111827",
-            lineColor: "#475569"
+            background: isDark ? "#162033" : "#f8fafc",
+            primaryColor: isDark ? "#172a46" : "#eff6ff",
+            primaryBorderColor: isDark ? "#60a5fa" : "#2563eb",
+            primaryTextColor: isDark ? "#f8fafc" : "#111827",
+            secondaryColor: isDark ? "#1f2a3d" : "#edf2f8",
+            secondaryTextColor: isDark ? "#e5e7eb" : "#233044",
+            tertiaryColor: isDark ? "#0d2927" : "#f0fdfa",
+            tertiaryTextColor: isDark ? "#f8fafc" : "#134e4a",
+            lineColor: isDark ? "#aebbd0" : "#475569",
+            textColor: isDark ? "#e5e7eb" : "#233044"
           }
         });
         return mermaid.render(renderId, mermaidCode);
@@ -223,6 +231,8 @@ export function DiagramModal({ title, mermaidCode, onClose }: DiagramModalProps)
   return (
     <ModalShell className="diagram-modal" labelledBy={titleId} describedBy={descriptionId} onClose={onClose}>
         <ModalHeader title="Diagrama" subtitle={<span id={descriptionId}>{title}</span>} titleId={titleId} onClose={onClose} />
+
+        {warning ? <p className="diagram-warning" role="status">{warning}</p> : null}
 
         <div
           className={`diagram-stage${isPanning ? " is-panning" : ""}`}

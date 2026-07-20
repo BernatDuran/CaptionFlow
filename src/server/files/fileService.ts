@@ -3,6 +3,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { AppError, type HistoryItem, type OperationRun, type ResultMetadata, type UsageTotal, type UsageTotals } from "../types";
 import { getRootDir, getCachedSettings } from "../config/configService";
+import { atomicWriteFile, atomicWriteJson, readJsonFile, updateJsonFile } from "../storage/safeStorage";
 
 const paths = {
   get OUTPUT_DIR() {
@@ -30,6 +31,20 @@ type DiagramMatch = {
   label: string;
   createdAt: string;
   updatedAt: string;
+};
+
+type HistoryIndex = {
+  version: 1;
+  generatedAt: string;
+  signatures: { results: number; diagrams: number };
+  items: HistoryItem[];
+  aggregates: {
+    totalItems: number;
+    totalVideos: number;
+    uniqueChannels: number;
+    totalTokens: number;
+    totalDurationMs: number;
+  };
 };
 
 export type DeleteResultSummary = {
@@ -153,6 +168,28 @@ export async function ensureOutputDirs() {
   await fs.mkdir(paths.DIAGRAMS_DIR, { recursive: true });
 }
 
+function getHistoryIndexPath() {
+  return path.join(paths.OUTPUT_DIR, "history.index.json");
+}
+
+async function getHistorySignatures() {
+  const [results, diagrams] = await Promise.all([
+    fs.stat(paths.RESULTS_DIR),
+    fs.stat(paths.DIAGRAMS_DIR)
+  ]);
+  return { results: results.mtimeMs, diagrams: diagrams.mtimeMs };
+}
+
+function buildHistoryAggregates(items: HistoryItem[]): HistoryIndex["aggregates"] {
+  return {
+    totalItems: items.length,
+    totalVideos: new Set(items.map((item) => item.videoUrl || item.videoTitle || item.title || item.filename)).size,
+    uniqueChannels: new Set(items.map((item) => item.channelName).filter(Boolean)).size,
+    totalTokens: items.reduce((total, item) => total + (item.usageTotals?.all.totalTokens || 0), 0),
+    totalDurationMs: items.reduce((total, item) => total + (item.usageTotals?.all.durationMs || 0), 0)
+  };
+}
+
 export async function saveCanonicalTranscript(
   videoId: string | undefined,
   url: string,
@@ -165,13 +202,14 @@ export async function saveCanonicalTranscript(
   const fallbackId = createHash("md5").update(url).digest("hex").slice(0, 12);
   const safeId = videoId ? sanitizeFilename(videoId) : fallbackId;
   const safeLang = language ? sanitizeFilename(language) : "unknown";
-  const filename = `${safeId}.${safeLang}.${source}.txt`;
+  const filename = `${safeId}.${safeLang}.${source}.${hash.slice(0, 16)}.txt`;
   const fullPath = path.join(paths.BY_VIDEO_DIR, filename);
-  
+
   try {
     await fs.access(fullPath);
-  } catch {
-    await fs.writeFile(fullPath, fullContent, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    await atomicWriteFile(fullPath, fullContent, { backup: false });
   }
   
   return { transcriptRef: `by-video/${filename}`, transcriptHash: hash };
@@ -181,7 +219,7 @@ export async function saveResult(baseName: string, markdown: string) {
   await ensureOutputDirs();
   const filename = `${sanitizeFilename(baseName)}.md`;
   const fullPath = path.join(paths.RESULTS_DIR, filename);
-  await fs.writeFile(fullPath, markdown, "utf8");
+  await atomicWriteFile(fullPath, markdown);
   return { filename, fullPath };
 }
 
@@ -212,35 +250,41 @@ function assertPathInside(baseDir: string, targetPath: string) {
 export async function saveResultMetadata(filename: string, metadata: ResultMetadata) {
   await ensureOutputDirs();
   const fullPath = getMetadataPath(filename);
-  await fs.writeFile(fullPath, JSON.stringify(normalizeMetadata(metadata), null, 2), "utf8");
+  await atomicWriteJson(fullPath, normalizeMetadata(metadata));
   return { filename: path.basename(fullPath), fullPath };
 }
 
-async function writeResultMetadata(filename: string, metadata: Partial<ResultMetadata>) {
-  await ensureOutputDirs();
-  const fullPath = getMetadataPath(filename);
-  await fs.writeFile(fullPath, JSON.stringify(normalizeMetadata(metadata), null, 2), "utf8");
+export async function saveResultRecord(baseName: string, markdown: string, metadata: ResultMetadata) {
+  const result = await saveResult(baseName, markdown);
+  try {
+    await saveResultMetadata(result.filename, { ...metadata, resultFilename: result.filename });
+    return result;
+  } catch (error) {
+    await Promise.all([
+      fs.rm(result.fullPath, { force: true }),
+      fs.rm(`${result.fullPath}.bak`, { force: true })
+    ]).catch(() => undefined);
+    throw error;
+  }
 }
 
 export async function readResultMetadata(filename: string): Promise<Partial<ResultMetadata>> {
   await ensureOutputDirs();
-  try {
-    const raw = await fs.readFile(getMetadataPath(filename), "utf8");
-    return normalizeMetadata(JSON.parse(raw) as ResultMetadata);
-  } catch {
-    return {};
-  }
+  const stored = await readJsonFile<ResultMetadata>(getMetadataPath(filename), "Los metadatos del resultado");
+  return stored.state === "found" ? normalizeMetadata(stored.value) : {};
 }
 
 export async function appendResultRuns(filename: string, runs: OperationRun[]) {
-  const current = await readResultMetadata(filename);
-  const next = normalizeMetadata({
-    ...current,
-    resultFilename: current.resultFilename || path.basename(filename),
-    aiRuns: [...(current.aiRuns || []), ...runs]
-  });
-  await fs.writeFile(getMetadataPath(filename), JSON.stringify(next, null, 2), "utf8");
-  return next;
+  return updateJsonFile<Partial<ResultMetadata>>(
+    getMetadataPath(filename),
+    "Los metadatos del resultado",
+    {},
+    (current) => normalizeMetadata({
+      ...current,
+      resultFilename: current.resultFilename || path.basename(filename),
+      aiRuns: [...(current.aiRuns || []), ...runs]
+    })
+  );
 }
 
 export function getDownloadPath(filename: string) {
@@ -261,9 +305,13 @@ async function removeFileIfExists(fullPath: string) {
   try {
     await fs.access(fullPath);
     await fs.rm(fullPath, { force: true });
+    await fs.rm(`${fullPath}.bak`, { force: true });
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      await fs.rm(`${fullPath}.bak`, { force: true });
+      return false;
+    }
     throw error;
   }
 }
@@ -415,7 +463,8 @@ export async function readTranscriptTextForResult(filename: string) {
   const fullPath = assertPathInside(paths.TRANSCRIPTS_DIR, path.join(paths.TRANSCRIPTS_DIR, transcriptRef));
   try {
     const content = await fs.readFile(fullPath, "utf8");
-    const text = content
+    const separator = content.match(/\r?\n---\r?\n\r?\n/);
+    const text = (separator ? content.slice((separator.index || 0) + separator[0].length) : content)
       .replace(/^[\s\S]+?- Fecha de procesamiento: .*?\r?\n\r?\n/m, "")
       .replace(/^(?:Kind:.*|Language:.*)\r?\n?/gim, "")
       .trim();
@@ -425,19 +474,24 @@ export async function readTranscriptTextForResult(filename: string) {
   }
 }
 
-export async function listResultHistory(): Promise<HistoryItem[]> {
+async function rebuildHistoryIndex(signatures: HistoryIndex["signatures"]): Promise<HistoryIndex> {
   await ensureOutputDirs();
   const entries = await fs.readdir(paths.RESULTS_DIR, { withFileTypes: true });
   const files = entries.filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".md"));
+  const diagramEntries = await fs.readdir(paths.DIAGRAMS_DIR, { withFileTypes: true }).catch(() => []);
+  const diagramFilenames = diagramEntries
+    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".mmd"))
+    .map((entry) => entry.name);
 
   const items = await Promise.all(
     files.map(async (entry) => {
       const fullPath = path.join(paths.RESULTS_DIR, entry.name);
       const stat = await fs.stat(fullPath);
-      const markdown = await fs.readFile(fullPath, "utf8").catch(() => "");
-      const title = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim() || entry.name.replace(/\.md$/i, "");
       const metadata = await readResultMetadata(entry.name);
-      const diagrams = await findDiagramsForResult(entry.name);
+      const savedTitle = metadata.promptName;
+      const markdown = savedTitle ? "" : await fs.readFile(fullPath, "utf8").catch(() => "");
+      const title = savedTitle || markdown.match(/^#\s+(.+)$/m)?.[1]?.trim() || entry.name.replace(/\.md$/i, "");
+      const diagrams = await readDiagramMatches(entry.name, diagramFilenames);
       const firstDiagram = diagrams[0];
 
       return {
@@ -475,25 +529,84 @@ export async function listResultHistory(): Promise<HistoryItem[]> {
     })
   );
 
-  return items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const sortedItems = items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const index: HistoryIndex = {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    signatures,
+    items: sortedItems,
+    aggregates: buildHistoryAggregates(sortedItems)
+  };
+  await atomicWriteJson(getHistoryIndexPath(), index);
+  return index;
+}
+
+async function getHistoryIndex(): Promise<HistoryIndex> {
+  await ensureOutputDirs();
+  const signatures = await getHistorySignatures();
+  const stored = await readJsonFile<HistoryIndex>(getHistoryIndexPath(), "El indice del historial");
+  if (
+    stored.state === "found" &&
+    stored.value.version === 1 &&
+    stored.value.signatures?.results === signatures.results &&
+    stored.value.signatures?.diagrams === signatures.diagrams &&
+    Array.isArray(stored.value.items)
+  ) {
+    return stored.value;
+  }
+  return rebuildHistoryIndex(signatures);
+}
+
+export async function listResultHistory(): Promise<HistoryItem[]> {
+  return (await getHistoryIndex()).items;
+}
+
+export async function readHistoryAggregates() {
+  const index = await getHistoryIndex();
+  return { generatedAt: index.generatedAt, ...index.aggregates };
 }
 
 export async function saveDiagram(baseName: string, mermaid: string) {
   await ensureOutputDirs();
   const filename = `${sanitizeFilename(baseName)}.mmd`;
   const fullPath = path.join(paths.DIAGRAMS_DIR, filename);
-  await fs.writeFile(fullPath, mermaid, "utf8");
-  return { filename, fullPath };
+  const existed = await fs.access(fullPath).then(() => true).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  });
+  await atomicWriteFile(fullPath, mermaid);
+  return { filename, fullPath, existed };
+}
+
+export async function saveDiagramRecord(resultFilename: string, baseName: string, mermaid: string, runs: OperationRun[]) {
+  const diagram = await saveDiagram(baseName, mermaid);
+  try {
+    const metadata = await appendResultRuns(resultFilename, runs);
+    return { diagram, metadata };
+  } catch (error) {
+    if (!diagram.existed) {
+      await fs.rm(diagram.fullPath, { force: true });
+      throw error;
+    }
+    try {
+      await fs.copyFile(`${diagram.fullPath}.bak`, diagram.fullPath);
+    } catch (restoreError) {
+      throw new AggregateError([error, restoreError], "No se pudo restaurar el diagrama anterior tras fallar la actualizacion de metadatos.");
+    }
+    throw error;
+  }
 }
 
 export async function findDiagramsForResult(resultFilename: string): Promise<DiagramMatch[]> {
   await ensureOutputDirs();
+  const entries = await fs.readdir(paths.DIAGRAMS_DIR, { withFileTypes: true }).catch(() => []);
+  return readDiagramMatches(resultFilename, entries.filter((entry) => entry.isFile()).map((entry) => entry.name));
+}
+
+async function readDiagramMatches(resultFilename: string, availableFilenames: string[]): Promise<DiagramMatch[]> {
   const base = getResultDiagramBase(resultFilename);
   const basePattern = escapeRegExp(base);
-  const entries = await fs.readdir(paths.DIAGRAMS_DIR, { withFileTypes: true }).catch(() => []);
-  const files = entries
-    .filter((entry) => entry.isFile() && new RegExp(`^${basePattern}-diagram(?:-.+)?\\.mmd$`, "i").test(entry.name))
-    .map((entry) => entry.name);
+  const files = availableFilenames.filter((filename) => new RegExp(`^${basePattern}-diagram(?:-.+)?\\.mmd$`, "i").test(filename));
 
   const diagrams = await Promise.all(
     files.map(async (filename) => {
@@ -571,20 +684,21 @@ export async function deleteDiagramForResult(resultFilename: string, input: { pr
   }
 
   const diagramPromptId = getPromptIdFromDiagramFilename(diagram.filename, safeResultFilename);
-  const metadata = await readResultMetadata(safeResultFilename);
-  const aiRuns = (metadata.aiRuns || []).filter((run) => {
-    if (run.operation !== "diagram_generation") return true;
-    if (diagramPromptId) return sanitizeFilename(run.diagramPromptId || "") !== diagramPromptId;
-    if (safePromptId) return sanitizeFilename(run.diagramPromptId || "") !== safePromptId;
-    return run.diagramType !== diagram.kind;
-  });
-
   const deleted = await removeFileIfExists(diagram.fullPath);
-  await writeResultMetadata(safeResultFilename, {
-    ...metadata,
-    aiRuns,
-    latestDiagramRuns: calculateLatestDiagramRuns(aiRuns)
-  });
+  await updateJsonFile<Partial<ResultMetadata>>(
+    getMetadataPath(safeResultFilename),
+    "Los metadatos del resultado",
+    {},
+    (metadata) => {
+      const aiRuns = (metadata.aiRuns || []).filter((run) => {
+        if (run.operation !== "diagram_generation") return true;
+        if (diagramPromptId) return sanitizeFilename(run.diagramPromptId || "") !== diagramPromptId;
+        if (safePromptId) return sanitizeFilename(run.diagramPromptId || "") !== safePromptId;
+        return run.diagramType !== diagram.kind;
+      });
+      return normalizeMetadata({ ...metadata, aiRuns });
+    }
+  );
 
   return {
     success: true,

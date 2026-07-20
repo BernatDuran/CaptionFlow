@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
-import { Check, Copy, Download } from "lucide-react";
+import { AlertCircle, Check, Copy, Download } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { DownloadModal, type DownloadType } from "./DownloadModal";
@@ -33,13 +33,17 @@ export function TextDisplayModal({
 }: TextDisplayModalProps) {
   const titleId = useId();
   const descriptionId = useId();
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "success" | "error">("idle");
   const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
 
   async function handleCopy() {
-    await navigator.clipboard.writeText(content);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopyStatus("success");
+    } catch {
+      setCopyStatus("error");
+    }
+    window.setTimeout(() => setCopyStatus("idle"), 2400);
   }
 
   return (
@@ -54,8 +58,8 @@ export function TextDisplayModal({
         <div className="text-display-actions">
           {enableCopy ? (
             <Button className="small-action-button" type="button" onClick={handleCopy}>
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-              {copied ? "Copiado" : "Copiar"}
+              {copyStatus === "success" ? <Check size={15} /> : copyStatus === "error" ? <AlertCircle size={15} /> : <Copy size={15} />}
+              {copyStatus === "success" ? "Copiado" : copyStatus === "error" ? "No se pudo copiar" : "Copiar"}
             </Button>
           ) : null}
           {onDownloadTxt ? (
@@ -66,6 +70,8 @@ export function TextDisplayModal({
           ) : null}
         </div>
       </ModalHeader>
+
+      {copyStatus === "error" ? <p className="copy-feedback-error" role="alert">El navegador ha rechazado el acceso al portapapeles.</p> : null}
 
       {chips && chips.length > 0 ? (
         <div className="text-display-chips">

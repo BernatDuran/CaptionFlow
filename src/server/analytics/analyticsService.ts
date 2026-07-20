@@ -1,9 +1,9 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { getRootDir } from "../config/configService";
-import { listResultHistory } from "../files/fileService";
+import { listResultHistory, readHistoryAggregates } from "../files/fileService";
 import type { HistoryItem, UsageTotal } from "../types";
+import { readJsonFile, updateJsonFile } from "../storage/safeStorage";
 import {
   ANALYTICS_DIMENSIONS,
   ANALYTICS_METRICS,
@@ -113,16 +113,29 @@ export function normalizeHistoryItemForAnalytics(item: HistoryItem): AnalyticsRe
   return records;
 }
 
-export async function listAnalyticsDataset() {
-  const items = await listResultHistory();
+let datasetCache: Awaited<ReturnType<typeof buildAnalyticsDataset>> | null = null;
+
+function buildAnalyticsDataset(items: HistoryItem[], history: Awaited<ReturnType<typeof readHistoryAggregates>>) {
   const records = items.flatMap(normalizeHistoryItemForAnalytics);
   const unavailableUsageRuns = records.reduce((total, record) => total + record.unavailableUsageRuns, 0);
 
   return {
-    generatedAt: new Date().toISOString(),
+    generatedAt: history.generatedAt,
     records,
-    unavailableUsageRuns
+    unavailableUsageRuns,
+    summary: history
   };
+}
+
+export async function listAnalyticsDataset(knownGeneratedAt?: string) {
+  const history = await readHistoryAggregates();
+  if (knownGeneratedAt && knownGeneratedAt === history.generatedAt) {
+    return { generatedAt: history.generatedAt, unchanged: true as const, summary: history };
+  }
+  if (datasetCache?.generatedAt === history.generatedAt) return datasetCache;
+  const items = await listResultHistory();
+  datasetCache = buildAnalyticsDataset(items, history);
+  return datasetCache;
 }
 
 function isDimension(value: unknown) {
@@ -189,48 +202,42 @@ function sanitizeDashboard(input: Partial<AnalyticsDashboardConfig>, existing?: 
 }
 
 export async function readAnalyticsDashboards(): Promise<AnalyticsDashboardConfig[]> {
-  try {
-    const raw = await fs.readFile(getDashboardsPath(), "utf8");
-    const parsed = JSON.parse(raw) as Partial<AnalyticsDashboardConfig>[];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((dashboard) => sanitizeDashboard(dashboard));
-  } catch {
-    return [];
-  }
-}
-
-async function writeAnalyticsDashboards(dashboards: AnalyticsDashboardConfig[]) {
-  await fs.mkdir(path.dirname(getDashboardsPath()), { recursive: true });
-  await fs.writeFile(getDashboardsPath(), `${JSON.stringify(dashboards, null, 2)}\n`, "utf8");
+  const stored = await readJsonFile<Partial<AnalyticsDashboardConfig>[]>(getDashboardsPath(), "La configuracion de dashboards");
+  if (stored.state === "missing") return [];
+  if (!Array.isArray(stored.value)) throw new Error("La configuracion de dashboards debe ser una lista.");
+  return stored.value.map((dashboard) => sanitizeDashboard(dashboard));
 }
 
 export async function createAnalyticsDashboard(input: Partial<AnalyticsDashboardConfig>) {
-  const dashboards = await readAnalyticsDashboards();
   const dashboard = sanitizeDashboard(input);
-  await writeAnalyticsDashboards([...dashboards, dashboard]);
+  await updateJsonFile<Partial<AnalyticsDashboardConfig>[]>(
+    getDashboardsPath(),
+    "La configuracion de dashboards",
+    [],
+    (dashboards) => [...dashboards, dashboard]
+  );
   return dashboard;
 }
 
 export async function updateAnalyticsDashboard(id: string, input: Partial<AnalyticsDashboardConfig>) {
-  const dashboards = await readAnalyticsDashboards();
-  const index = dashboards.findIndex((dashboard) => dashboard.id === id);
-  if (index < 0) {
-    throw new Error("Dashboard no encontrado.");
-  }
-
-  const dashboard = sanitizeDashboard(input, dashboards[index]);
-  const next = [...dashboards];
-  next[index] = dashboard;
-  await writeAnalyticsDashboards(next);
+  let dashboard!: AnalyticsDashboardConfig;
+  await updateJsonFile<Partial<AnalyticsDashboardConfig>[]>(getDashboardsPath(), "La configuracion de dashboards", [], (stored) => {
+    const dashboards = stored.map((entry) => sanitizeDashboard(entry));
+    const index = dashboards.findIndex((entry) => entry.id === id);
+    if (index < 0) throw new Error("Dashboard no encontrado.");
+    dashboard = sanitizeDashboard(input, dashboards[index]);
+    const next = [...dashboards];
+    next[index] = dashboard;
+    return next;
+  });
   return dashboard;
 }
 
 export async function deleteAnalyticsDashboard(id: string) {
-  const dashboards = await readAnalyticsDashboards();
-  const next = dashboards.filter((dashboard) => dashboard.id !== id);
-  if (next.length === dashboards.length) {
-    throw new Error("Dashboard no encontrado.");
-  }
-
-  await writeAnalyticsDashboards(next);
+  await updateJsonFile<Partial<AnalyticsDashboardConfig>[]>(getDashboardsPath(), "La configuracion de dashboards", [], (stored) => {
+    const dashboards = stored.map((entry) => sanitizeDashboard(entry));
+    const next = dashboards.filter((dashboard) => dashboard.id !== id);
+    if (next.length === dashboards.length) throw new Error("Dashboard no encontrado.");
+    return next;
+  });
 }

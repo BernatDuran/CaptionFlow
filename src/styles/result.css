@@ -18,7 +18,7 @@
 
 .modal-header p {
   margin: 6px 0 0;
-  color: #64748b;
+  color: var(--color-text-muted);
   line-height: 1.4;
 }
 
@@ -37,7 +37,7 @@
   max-width: min(720px, calc(100vw - 150px));
   margin-top: 5px;
   overflow: hidden;
-  color: #1d4ed8;
+  color: var(--color-primary-strong);
   font-size: 14px;
   font-weight: 650;
   line-height: 1.35;
@@ -47,7 +47,7 @@
 }
 
 .video-title-text {
-  color: #334155;
+  color: var(--color-text-label);
 }
 
 .video-title-link:hover {
@@ -91,6 +91,10 @@
   gap: 6px;
 }
 
+.compact-actions .compact-options-button {
+  min-height: 30px;
+}
+
 .result-header-controls svg {
   width: 15px;
   height: 15px;
@@ -105,36 +109,36 @@
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   margin: 0 20px;
   padding: 7px 0 0;
-  border-top: 1px solid #e5eaf1;
-  color: #5f6f84;
+  border-top: 1px solid var(--color-border-soft);
+  color: var(--color-text-secondary);
   font-size: 11px;
 }
 
 .metadata-row span {
   padding: 4px 8px;
   border-radius: 999px;
-  background: #f0f4f9;
+  background: var(--color-surface-muted);
 }
 
 .markdown-preview {
   flex: 1 1 auto;
   min-height: 0;
   margin: 16px 20px 20px;
-  padding: 18px;
+  padding: var(--space-5);
   overflow: auto;
-  border: 1px solid #e5eaf1;
+  border: 1px solid var(--color-border-soft);
   border-radius: 8px;
-  background: #fbfcfe;
+  background: var(--color-surface-subtle);
   line-height: 1.65;
 }
 
 .markdown-preview h1,
 .markdown-preview h2,
 .markdown-preview h3 {
-  color: #111827;
+  color: var(--color-text-strong);
   line-height: 1.25;
 }
 
@@ -148,10 +152,10 @@
 
 .markdown-preview pre {
   overflow: auto;
-  padding: 12px;
+  padding: var(--space-3);
   border-radius: 7px;
-  background: #111827;
-  color: #f8fafc;
+  background: var(--color-text-strong);
+  color: var(--color-surface-subtle);
 }
 
 .markdown-preview code {
@@ -165,20 +169,20 @@
   font-size: 0.95em;
   border-radius: 8px;
   overflow: hidden;
-  box-shadow: 0 0 0 1px #e2e8f0;
+  box-shadow: 0 0 0 1px var(--color-border-soft);
 }
 
 .markdown-preview th,
 .markdown-preview td {
   padding: 10px 14px;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--color-border-soft);
   text-align: left;
 }
 
 .markdown-preview th {
-  background-color: #f8fafc;
+  background-color: var(--color-surface-subtle);
   font-weight: 600;
-  color: #0f172a;
+  color: var(--color-text-strong);
 }
 
 .markdown-preview tr:last-child td {
@@ -186,5 +190,5 @@
 }
 
 .markdown-preview tbody tr:hover {
-  background-color: #f1f5f9;
+  background-color: var(--color-surface-muted);
 }

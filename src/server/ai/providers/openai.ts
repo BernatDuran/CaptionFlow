@@ -1,6 +1,7 @@
 import { AppError, type GenerateTextInput } from "../../types";
 import { getApiKey } from "../../config/configService";
 import { normalizeOpenAIUsage, type OpenAIUsagePayload } from "../usage";
+import { fetchWithPolicy } from "../requestPolicy";
 
 type OpenAIResponse = {
   output_text?: string;
@@ -51,7 +52,7 @@ export async function generateOpenAIText(input: GenerateTextInput) {
     throw new AppError("API_KEY_MISSING", "Falta OPENAI_API_KEY en .env.", 400);
   }
 
-  const response = await fetch("https://api.openai.com/v1/responses", {
+  const response = await fetchWithPolicy("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -62,7 +63,7 @@ export async function generateOpenAIText(input: GenerateTextInput) {
       input: input.prompt,
       temperature: input.temperature
     })
-  });
+  }, { provider: "OpenAI", signal: input.signal });
 
   const data = (await response.json().catch(() => ({}))) as OpenAIResponse;
   if (!response.ok) {

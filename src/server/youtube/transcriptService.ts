@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { AppError, type OperationRun, type RunOperation, type VideoTranscript } from "../types";
 import { getCachedSettings, getRootDir } from "../config/configService";
+import { atomicWriteJson, readJsonFile } from "../storage/safeStorage";
 
 const youtubeUrlPattern =
   /^(https?:\/\/)?(www\.)?(youtube\.com\/watch\?v=|youtube\.com\/shorts\/|youtu\.be\/)[A-Za-z0-9_-]{6,}/;
@@ -27,6 +28,13 @@ type TranscriptCacheFile = {
   video: VideoTranscript;
 };
 
+const DEFAULT_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function getCacheTtlMs() {
+  const parsed = Number(process.env.TRANSCRIPT_CACHE_TTL_MS);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_CACHE_TTL_MS;
+}
+
 function getTranscriptCacheDir() {
   const settings = getCachedSettings();
   return path.join(settings.outputRootDir || path.join(getRootDir(), "output"), "transcripts", "cache");
@@ -43,8 +51,9 @@ async function getYtDlpExecutable() {
   }
 }
 
-async function runYtDlp(args: string[], cwd?: string): Promise<{ stdout: string; stderr: string }> {
+async function runYtDlp(args: string[], cwd?: string, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
   const executable = await getYtDlpExecutable();
+  const timeoutMs = Math.max(1_000, Number(process.env.YTDLP_TIMEOUT_MS) || 120_000);
 
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
@@ -52,6 +61,13 @@ async function runYtDlp(args: string[], cwd?: string): Promise<{ stdout: string;
       shell: false,
       windowsHide: true
     });
+    const abort = () => child.kill();
+    signal?.addEventListener("abort", abort, { once: true });
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      child.kill();
+    }, timeoutMs);
 
     let stdout = "";
     let stderr = "";
@@ -65,6 +81,8 @@ async function runYtDlp(args: string[], cwd?: string): Promise<{ stdout: string;
     });
 
     child.on("error", (error: NodeJS.ErrnoException) => {
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
       if (error.code === "ENOENT") {
         reject(new AppError("YTDLP_NOT_INSTALLED", "yt-dlp no está instalado o no está disponible en el PATH.", 500));
         return;
@@ -74,6 +92,16 @@ async function runYtDlp(args: string[], cwd?: string): Promise<{ stdout: string;
     });
 
     child.on("close", (code) => {
+      clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
+      if (signal?.aborted) {
+        reject(new AppError("PROCESS_CANCELLED", "El proceso fue cancelado.", 409));
+        return;
+      }
+      if (timedOut) {
+        reject(new AppError("VIDEO_NOT_ACCESSIBLE", "yt-dlp ha superado el tiempo maximo de respuesta.", 504));
+        return;
+      }
       if (code === 0) {
         resolve({ stdout, stderr });
         return;
@@ -146,14 +174,11 @@ function getCachePath(videoId: string) {
 }
 
 async function readTranscriptCache(videoId: string): Promise<VideoTranscript | undefined> {
-  try {
-    const raw = await fs.readFile(getCachePath(videoId), "utf8");
-    const cached = JSON.parse(raw) as TranscriptCacheFile;
-    if (!cached.video?.transcript) return undefined;
-    return { ...cached.video, cached: true };
-  } catch {
-    return undefined;
-  }
+  const stored = await readJsonFile<TranscriptCacheFile>(getCachePath(videoId), "La cache de transcripcion");
+  if (stored.state === "missing" || !stored.value.video?.transcript) return undefined;
+  const cachedAt = Date.parse(stored.value.cachedAt);
+  if (!Number.isFinite(cachedAt) || Date.now() - cachedAt > getCacheTtlMs()) return undefined;
+  return { ...stored.value.video, cached: true };
 }
 
 async function writeTranscriptCache(videoId: string, video: VideoTranscript) {
@@ -162,7 +187,7 @@ async function writeTranscriptCache(videoId: string, video: VideoTranscript) {
     cachedAt: new Date().toISOString(),
     video: { ...video, cached: false }
   };
-  await fs.writeFile(getCachePath(videoId), JSON.stringify(payload, null, 2), "utf8");
+  await atomicWriteJson(getCachePath(videoId), payload);
 }
 
 function pickOriginalLanguages(captions?: Record<string, unknown[]>) {
@@ -179,24 +204,21 @@ async function readCaptionFile(dir: string) {
   return fs.readFile(path.join(dir, captionFile), "utf8");
 }
 
-function stripCaptions(raw: string) {
-  const seen = new Set<string>();
+export function stripCaptions(raw: string) {
+  let previousLine = "";
   const lines = raw
     .replace(/\r/g, "")
     .split("\n")
-    .map((line) => line.trim())
+    .map((line) => line.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim())
     .filter((line) => {
       if (!line) return false;
       if (/^(WEBVTT|Kind:|Language:|\d+)$/.test(line)) return false;
       if (/^\d{2}:\d{2}:\d{2}[,.]\d{3}/.test(line)) return false;
-      if (line.startsWith("<")) return false;
       return true;
     })
-    .map((line) => line.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim())
-    .filter(Boolean)
     .filter((line) => {
-      if (seen.has(line)) return false;
-      seen.add(line);
+      if (line === previousLine) return false;
+      previousLine = line;
       return true;
     });
 
@@ -215,8 +237,8 @@ function mapVideoMetadata(info: YtDlpInfo, cleanUrl: string, videoId?: string) {
   };
 }
 
-async function fetchInfo(url: string): Promise<YtDlpInfo> {
-  const { stdout } = await runYtDlp(["--dump-json", "--skip-download", url]);
+async function fetchInfo(url: string, signal?: AbortSignal): Promise<YtDlpInfo> {
+  const { stdout } = await runYtDlp(["--dump-json", "--skip-download", url], undefined, signal);
   try {
     return JSON.parse(stdout) as YtDlpInfo;
   } catch {
@@ -224,7 +246,7 @@ async function fetchInfo(url: string): Promise<YtDlpInfo> {
   }
 }
 
-async function downloadCaptions(url: string, language: string, automatic: boolean) {
+async function downloadCaptions(url: string, language: string, automatic: boolean, signal?: AbortSignal) {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "captionflow-"));
   const args = [
     "--skip-download",
@@ -242,10 +264,12 @@ async function downloadCaptions(url: string, language: string, automatic: boolea
     args.splice(2, 0, "--write-auto-sub");
   }
 
-  await runYtDlp(args, tempDir);
-  const caption = await readCaptionFile(tempDir);
-  await fs.rm(tempDir, { recursive: true, force: true });
-  return caption;
+  try {
+    await runYtDlp(args, tempDir, signal);
+    return await readCaptionFile(tempDir);
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
 }
 
 export function assertValidYoutubeUrl(url: string) {
@@ -254,7 +278,7 @@ export function assertValidYoutubeUrl(url: string) {
   }
 }
 
-export async function getYoutubeTranscript(url: string): Promise<VideoTranscript> {
+export async function getYoutubeTranscript(url: string, signal?: AbortSignal): Promise<VideoTranscript> {
   const cleanUrl = url.trim();
   assertValidYoutubeUrl(cleanUrl);
   const videoId = getYoutubeVideoId(cleanUrl);
@@ -266,7 +290,7 @@ export async function getYoutubeTranscript(url: string): Promise<VideoTranscript
     if (cachedTranscript?.channelName && cachedTranscript.durationSeconds && cachedTranscript.uploadDate) return cachedTranscript;
   }
 
-  const infoResult = await timedYtDlpRun("yt_dlp_info", () => fetchInfo(cleanUrl));
+  const infoResult = await timedYtDlpRun("yt_dlp_info", () => fetchInfo(cleanUrl, signal));
   const info = infoResult.value;
   runs.push(infoResult.run);
   if (cachedTranscript) {
@@ -287,7 +311,7 @@ export async function getYoutubeTranscript(url: string): Promise<VideoTranscript
 
   for (const officialLang of officialLanguages) {
     try {
-      const captionResult = await timedYtDlpRun("yt_dlp_captions", () => downloadCaptions(cleanUrl, officialLang, false));
+      const captionResult = await timedYtDlpRun("yt_dlp_captions", () => downloadCaptions(cleanUrl, officialLang, false, signal));
       const raw = captionResult.value;
       const transcript = raw ? stripCaptions(raw) : "";
       if (transcript) {
@@ -302,7 +326,8 @@ export async function getYoutubeTranscript(url: string): Promise<VideoTranscript
         if (videoId) await writeTranscriptCache(videoId, video);
         return video;
       }
-    } catch {
+    } catch (error) {
+      if (signal?.aborted) throw error;
       continue;
     }
   }
@@ -310,7 +335,7 @@ export async function getYoutubeTranscript(url: string): Promise<VideoTranscript
   const automaticLanguages = pickOriginalLanguages(info.automatic_captions);
   for (const automaticLang of automaticLanguages) {
     try {
-      const captionResult = await timedYtDlpRun("yt_dlp_captions", () => downloadCaptions(cleanUrl, automaticLang, true));
+      const captionResult = await timedYtDlpRun("yt_dlp_captions", () => downloadCaptions(cleanUrl, automaticLang, true, signal));
       const raw = captionResult.value;
       const transcript = raw ? stripCaptions(raw) : "";
       if (transcript) {
@@ -325,7 +350,8 @@ export async function getYoutubeTranscript(url: string): Promise<VideoTranscript
         if (videoId) await writeTranscriptCache(videoId, video);
         return video;
       }
-    } catch {
+    } catch (error) {
+      if (signal?.aborted) throw error;
       continue;
     }
   }

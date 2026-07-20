@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { generateText } from "../ai/aiClient";
 import { assertApiKey, getActiveProviderAndModel } from "../config/configService";
-import { appendResultRuns, readResultFile, readResultMetadata, saveDiagram, sanitizeFilename } from "../files/fileService";
+import { readResultFile, readResultMetadata, saveDiagramRecord, sanitizeFilename } from "../files/fileService";
 import { getDiagramPromptById } from "../prompts/promptService";
-import type { GenerateTextResult, OperationRun, ProviderId } from "../types";
+import { AppError, type GenerateTextResult, type OperationRun, type ProviderId } from "../types";
+
+const MAX_DIAGRAM_SOURCE_CHARS = 45_000;
 
 function escapeMermaidLabel(label: string) {
   return label.replace(/"/g, "'").trim();
@@ -105,7 +107,7 @@ function normalizeTimeline(code: string) {
   return output.join("\n").trim();
 }
 
-function cleanMermaid(raw: string) {
+export function cleanMermaid(raw: string) {
   const withoutFences = raw
     .replace(/^\s*```mermaid\s*/i, "")
     .replace(/^\s*```\s*/i, "")
@@ -120,10 +122,36 @@ function cleanMermaid(raw: string) {
     return normalizeTimeline(withoutFences);
   }
 
-  const validStart = /^(sequenceDiagram|classDiagram|stateDiagram-v2|erDiagram|journey|mindmap)\b/i;
+  const validStart = /^(sequenceDiagram|mindmap)\b/i;
   if (validStart.test(withoutFences)) return withoutFences;
 
-  return `flowchart TD\n  A["Documento"] --> B["Ideas principales"]\n  B --> C["Conclusiones"]`;
+  return withoutFences;
+}
+
+export function validateMermaid(code: string) {
+  const lines = code.replace(/\r/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const firstLine = lines[0] || "";
+  if (!/^(flowchart|graph|timeline|sequenceDiagram|mindmap)\b/i.test(firstLine)) {
+    return "La respuesta no empieza con un tipo de diagrama Mermaid compatible.";
+  }
+  if (lines.length < 2) return "El diagrama no contiene elementos suficientes.";
+  if (/^(flowchart|graph)\b/i.test(firstLine) && !code.includes("-->") && !/[A-Za-z][\w-]*[\[{(]/.test(code)) {
+    return "El diagrama de flujo no contiene nodos ni relaciones.";
+  }
+  if (/^timeline\b/i.test(firstLine) && !lines.some((line) => /^section\b/i.test(line))) {
+    return "La linea temporal no contiene secciones.";
+  }
+  return null;
+}
+
+export function buildDocumentExcerpt(markdown: string) {
+  if (markdown.length <= MAX_DIAGRAM_SOURCE_CHARS) return { content: markdown, truncated: false };
+  const headLength = 30_000;
+  const tailLength = MAX_DIAGRAM_SOURCE_CHARS - headLength;
+  return {
+    content: `${markdown.slice(0, headLength)}\n\n[... contenido intermedio omitido por longitud ...]\n\n${markdown.slice(-tailLength)}`,
+    truncated: true
+  };
 }
 
 function getDiagramKind(code: string, fallback: string) {
@@ -170,14 +198,16 @@ function createDiagramRun(input: {
   };
 }
 
-export async function generateDiagramFromResult(filename: string, promptId = "flowchart") {
+export async function generateDiagramFromResult(filename: string, promptId = "flowchart", signal?: AbortSignal) {
   const markdown = await readResultFile(filename);
   const resultMetadata = await readResultMetadata(filename);
   const diagramPrompt = await getDiagramPromptById(promptId);
   const { provider, model } = await getActiveProviderAndModel();
   assertApiKey(provider);
 
-  const mermaid = await generateText({
+  const excerpt = buildDocumentExcerpt(markdown);
+  const attempts: GenerateTextResult[] = [];
+  let mermaid = await generateText({
     provider,
     model,
     temperature: diagramPrompt.temperature,
@@ -185,26 +215,66 @@ export async function generateDiagramFromResult(filename: string, promptId = "fl
 
 Documento:
 
-${markdown.slice(0, 45000)}`
+${excerpt.content}`,
+    signal
   });
+  attempts.push(mermaid);
 
-  const cleaned = cleanMermaid(mermaid.text);
+  let cleaned = cleanMermaid(mermaid.text);
+  let validationError = validateMermaid(cleaned);
+  if (validationError) {
+    mermaid = await generateText({
+      provider,
+      model,
+      temperature: Math.min(diagramPrompt.temperature, 0.2),
+      prompt: `${diagramPrompt.content}
+
+Corrige la siguiente respuesta. Devuelve exclusivamente Mermaid valido, sin bloques Markdown ni explicaciones.
+Problema detectado: ${validationError}
+
+Respuesta a corregir:
+${mermaid.text.slice(0, 12_000)}`,
+      signal
+    });
+    attempts.push(mermaid);
+    cleaned = cleanMermaid(mermaid.text);
+    validationError = validateMermaid(cleaned);
+  }
+
+  if (validationError) {
+    throw new AppError(
+      "INVALID_DIAGRAM",
+      `El proveedor no devolvio un diagrama Mermaid valido despues de corregirlo. ${validationError}`,
+      502
+    );
+  }
+
   const diagramType = getDiagramKind(cleaned, diagramPrompt.diagramType);
-  const diagramFile = await saveDiagram(`${sanitizeFilename(filename.replace(/\.md$/i, ""))}-diagram-${sanitizeFilename(promptId)}`, cleaned);
-  const diagramRun = createDiagramRun({
-    provider,
-    model,
-    promptId: resultMetadata.promptId || null,
-    diagramPromptId: diagramPrompt.id,
-    diagramType,
-    result: mermaid
-  });
-  const metadata = await appendResultRuns(filename, [diagramRun]);
+  const diagramRuns = attempts.map((result) => createDiagramRun({
+      provider,
+      model,
+      promptId: resultMetadata.promptId || null,
+      diagramPromptId: diagramPrompt.id,
+      diagramType,
+      result
+    }));
+  const diagramRun = diagramRuns[diagramRuns.length - 1];
+  const saved = await saveDiagramRecord(
+    filename,
+    `${sanitizeFilename(filename.replace(/\.md$/i, ""))}-diagram-${sanitizeFilename(promptId)}`,
+    cleaned,
+    diagramRuns
+  );
 
   return {
     mermaid: cleaned,
-    filename: diagramFile.filename,
+    filename: saved.diagram.filename,
     run: diagramRun,
-    usageTotals: metadata.usageTotals
+    usageTotals: saved.metadata.usageTotals,
+    warning: excerpt.truncated
+      ? "El documento era muy largo: el diagrama se ha generado con el inicio y las conclusiones, omitiendo parte del contenido intermedio."
+      : attempts.length > 1
+        ? "El diagrama se corrigio automaticamente antes de guardarlo."
+        : undefined
   };
 }

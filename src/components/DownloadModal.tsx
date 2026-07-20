@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { Download } from "lucide-react";
 import { ModalHeader, ModalShell } from "./ModalShell";
@@ -10,7 +10,7 @@ interface DownloadModalProps {
   isOpen: boolean;
   type: DownloadType;
   url: string | null;
-  onConfirm: () => void;
+  onConfirm: (resolvedUrl?: string) => void;
   onCancel: () => void;
 }
 
@@ -30,11 +30,13 @@ function getTitle(type: DownloadType) {
 export function DownloadModal({ isOpen, type, url, onConfirm, onCancel }: DownloadModalProps) {
   const titleId = useId();
   const descriptionId = useId();
+  const [pdfTheme, setPdfTheme] = useState("compact");
 
   if (!isOpen) return null;
 
   const title = getTitle(type);
   const isPdf = type === "pdf" && url;
+  const pdfUrl = isPdf ? `${url}${url.includes("?") ? "&" : "?"}theme=${encodeURIComponent(pdfTheme)}` : url;
 
   return createPortal(
     <ModalShell
@@ -52,8 +54,15 @@ export function DownloadModal({ isOpen, type, url, onConfirm, onCancel }: Downlo
 
       {isPdf ? (
         <div className="pdf-preview-container">
+          <label className="pdf-theme-field">
+            <span>Estilo del PDF</span>
+            <select value={pdfTheme} onChange={(event) => setPdfTheme(event.target.value)}>
+              <option value="compact">Compacto</option>
+              <option value="modern">Moderno</option>
+            </select>
+          </label>
           <iframe
-            src={url + (url?.includes("?") ? "&" : "?") + "preview=true#toolbar=0&navpanes=0&scrollbar=0"}
+            src={`${pdfUrl}&preview=true#toolbar=0&navpanes=0&scrollbar=0`}
             className="pdf-preview-frame"
             title="Previsualización PDF"
           />
@@ -70,7 +79,7 @@ export function DownloadModal({ isOpen, type, url, onConfirm, onCancel }: Downlo
           className="small-action-button"
           type="button"
           onClick={() => {
-            onConfirm();
+            onConfirm(pdfUrl || undefined);
             onCancel();
           }}
         >

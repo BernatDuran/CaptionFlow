@@ -3,7 +3,7 @@ import type { DiagramPromptOption, HistoryItem } from "../../api/types";
 import { formatVideoDuration } from "../../utils/formatters";
 import { DocumentActions } from "../DocumentActions";
 import { formatDate, formatDuration, formatModel, formatOutputWords, formatTranscriptWords } from "./historyUtils";
-import { HistoryModelBadge, TruncatedPromptName } from "./HistoryTextBadges";
+import { HistoryModelBadge, TruncatedPromptName, TruncatedVideoTitle } from "./HistoryTextBadges";
 import type { HistoryGroup as HistoryGroupType } from "./types";
 
 type HistoryGroupProps = {
@@ -35,29 +35,33 @@ export function HistoryGroup({
 }: HistoryGroupProps) {
   return (
     <div className="history-group">
-      <div
-        className="history-group-header"
-        role="button"
-        tabIndex={0}
-        onClick={() => onToggle(group.videoId)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            onToggle(group.videoId);
-          }
-        }}
-      >
-        <div className="history-group-title">
-          {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          <strong>{group.title}</strong>
+      <div className="history-group-header">
+        <button
+          className="history-group-toggle"
+          type="button"
+          aria-expanded={isExpanded}
+          onClick={() => onToggle(group.videoId)}
+        >
+          <span className="history-group-title">
+            {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            <TruncatedVideoTitle value={group.title} />
+          </span>
+          <span className="history-group-meta">
+            {group.channelName ? <span className="channel-badge">{group.channelName}</span> : null}
+            {formatVideoDuration(group.items[0]) ? <span className="group-chip group-chip-video">Vídeo: {formatVideoDuration(group.items[0])}</span> : null}
+            {group.items[0].transcriptWords ? <span className="group-chip group-chip-words">{formatTranscriptWords(group.items[0].transcriptWords)}</span> : null}
+            <span className="count-badge group-chip-docs">{group.items.length} doc.</span>
+          </span>
+        </button>
+        <div className="history-group-actions">
           {group.videoId.startsWith("http") ? (
             <a
               href={group.videoId}
               target="_blank"
               rel="noreferrer"
               title="Abrir video de YouTube"
-              onClick={(event) => event.stopPropagation()}
               className="history-external-link"
+              aria-label={`Abrir video ${group.title} en YouTube`}
             >
               <ExternalLink size={12} />
             </a>
@@ -67,19 +71,10 @@ export function HistoryGroup({
             type="button"
             title="Eliminar video del historial"
             aria-label={`Eliminar video ${group.title}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onDeleteVideo(group);
-            }}
+            onClick={() => onDeleteVideo(group)}
           >
             <Trash2 size={12} />
           </button>
-        </div>
-        <div className="history-group-meta">
-          {group.channelName ? <span className="channel-badge">{group.channelName}</span> : null}
-          {formatVideoDuration(group.items[0]) ? <span className="group-chip group-chip-video">Vídeo: {formatVideoDuration(group.items[0])}</span> : null}
-          {group.items[0].transcriptWords ? <span className="group-chip group-chip-words">{formatTranscriptWords(group.items[0].transcriptWords)}</span> : null}
-          <span className="count-badge group-chip-docs">{group.items.length} doc.</span>
         </div>
       </div>
 
@@ -130,7 +125,7 @@ function HistoryExecutionRow({
 
   return (
     <article className="history-item nested">
-      <button className="history-open" type="button" onClick={() => onOpen(item.filename)}>
+      <button className="history-open" type="button" aria-label={`Abrir ${item.promptName || item.title}`} onClick={() => onOpen(item.filename)}>
         <Eye size={14} />
       </button>
       <div className="history-copy">

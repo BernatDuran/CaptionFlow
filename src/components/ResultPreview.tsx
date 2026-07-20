@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Copy, Eye, X } from "lucide-react";
+import { AlertCircle, Check, Copy, Eye, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { DiagramPromptOption, HistoryItem, ProcessResult } from "../api/types";
@@ -36,15 +36,19 @@ export function ResultPreview({
   onViewPrompt,
   onViewTranscript
 }: ResultPreviewProps) {
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "success" | "error">("idle");
   const { descriptionId, titleId } = useModalBehavior(onClose, false);
   const videoText = result.metadata.title || result.metadata.videoUrl || "";
   const uploadDate = result.metadata.uploadDate || historyItem?.uploadDate;
 
   async function handleCopy() {
-    await navigator.clipboard.writeText(result.markdown);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(result.markdown);
+      setCopyStatus("success");
+    } catch {
+      setCopyStatus("error");
+    }
+    window.setTimeout(() => setCopyStatus("idle"), 2400);
   }
 
   return (
@@ -61,8 +65,8 @@ export function ResultPreview({
       >
         <div className="result-header-controls compact-actions">
           <button className="secondary-button" type="button" onClick={handleCopy}>
-            {copied ? <Check size={15} /> : <Copy size={15} />}
-            {copied ? "Copiado" : "Copiar"}
+            {copyStatus === "success" ? <Check size={15} /> : copyStatus === "error" ? <AlertCircle size={15} /> : <Copy size={15} />}
+            {copyStatus === "success" ? "Copiado" : copyStatus === "error" ? "No se pudo copiar" : "Copiar"}
           </button>
           <DocumentActions
             filename={result.filename}
@@ -91,6 +95,8 @@ export function ResultPreview({
           </button>
         </div>
       </ModalHeader>
+
+      {copyStatus === "error" ? <p className="copy-feedback-error" role="alert">Revisa los permisos del portapapeles y vuelve a intentarlo.</p> : null}
 
       {videoText && result.metadata.videoUrl ? (
         <a className="video-title-link result-video-title" href={result.metadata.videoUrl} target="_blank" rel="noreferrer">

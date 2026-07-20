@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { generateText } from "../ai/aiClient";
 import { assertApiKey, getActiveProviderAndModel, getMaxTranscriptChars, getModelContextTokens, readLocalSettings } from "../config/configService";
 import { listModels } from "../config/modelService";
-import { calculateUsageTotals, saveResult, saveResultMetadata, saveCanonicalTranscript, timestampForFilename } from "../files/fileService";
+import { calculateUsageTotals, saveCanonicalTranscript, saveResultRecord, timestampForFilename } from "../files/fileService";
 import { getPromptById } from "../prompts/promptService";
 import { assertValidYoutubeUrl, getYoutubeTranscript } from "../youtube/transcriptService";
 import { AppError, type GenerateTextResult, type OperationRun, type ProviderId } from "../types";
@@ -103,6 +103,7 @@ export async function processVideo(input: {
   customPromptContent?: string;
   allowUnknownLimits?: boolean;
   onProgress?: ProgressReporter;
+  signal?: AbortSignal;
 }) {
   input.onProgress?.("Validando URL (1/6)");
   assertValidYoutubeUrl(input.youtubeUrl);
@@ -116,7 +117,7 @@ export async function processVideo(input: {
   }
 
   input.onProgress?.("Obteniendo subtitulos (2/6)");
-  const video = await getYoutubeTranscript(input.youtubeUrl);
+  const video = await getYoutubeTranscript(input.youtubeUrl, input.signal);
   const processedAt = new Date().toISOString();
   const transcriptWords = countWords(video.transcript);
 
@@ -153,10 +154,8 @@ export async function processVideo(input: {
 - Fuente: ${video.source}
 - Idioma: ${video.language || "desconocido"}
 - Palabras transcripcion: ${transcriptWords}
-- Provider IA: ${provider}
-- Modelo IA: ${model}
-- Prompt: ${prompt.name}
-- Fecha de procesamiento: ${processedAt}
+
+---
 
 ${video.transcript}
 `;
@@ -183,7 +182,8 @@ ${video.transcript}
     provider,
     model,
     prompt: finalPrompt,
-    temperature: prompt.temperature
+    temperature: prompt.temperature,
+    signal: input.signal
   });
   const markdown = documentResult.text;
   const documentRun = createAiRun({
@@ -194,17 +194,16 @@ ${video.transcript}
   });
 
   input.onProgress?.("Guardando resultado (6/6)");
-  const resultFile = await saveResult(baseName, markdown);
   const outputWords = markdown.split(/\s+/).filter(Boolean).length;
   const aiRuns = [...(video.runs || []), documentRun];
   const usageTotals = calculateUsageTotals(aiRuns);
-  await saveResultMetadata(resultFile.filename, {
+  const resultFile = await saveResultRecord(baseName, markdown, {
     provider,
     model,
     promptId: prompt.id,
     promptName: prompt.name,
     promptContent: prompt.content,
-    resultFilename: resultFile.filename,
+    resultFilename: "",
     transcriptRef: canonical.transcriptRef,
     transcriptHash: canonical.transcriptHash,
     processedAt,

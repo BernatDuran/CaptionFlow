@@ -1,25 +1,36 @@
+.diagram-warning {
+  margin: 0 var(--space-4) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 7px;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .diagram-prompt-list {
   display: grid;
-  gap: 4px;
-  margin: 4px 0 4px 12px;
-  padding-left: 8px;
-  border-left: 2px solid #e5eaf1;
+  gap: 2px;
+  margin: 2px 0 2px 9px;
+  padding-left: 6px;
+  border-left: 2px solid var(--color-border-soft);
 }
 
 .diagram-prompt-row {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .diagram-prompt-list button {
-  height: 34px;
+  height: 27px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 9px;
+  gap: 5px;
+  padding: 0 7px;
 }
 
 .diagram-prompt-list .diagram-prompt-action {
@@ -28,19 +39,19 @@
 }
 
 .diagram-prompt-list .diagram-delete-button {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
   justify-content: center;
   gap: 0;
   padding: 0;
-  color: #94a3b8;
+  color: var(--color-text-muted);
   background: transparent;
 }
 
 .diagram-prompt-list .diagram-delete-button:hover {
-  color: #be123c;
-  background: #fff1f2;
+  color: var(--color-danger);
+  background: var(--color-danger-bg);
 }
 
 .diagram-prompt-list span {
@@ -50,15 +61,15 @@
 }
 
 .diagram-prompt-list span {
-  color: #1f2937;
-  font-size: 13px;
+  color: var(--color-text-strong);
+  font-size: 12px;
   font-weight: 400;
 }
 
 .diagram-prompt-list small {
-  margin-left: 6px;
-  color: #7c8aa0;
-  font-size: 11px;
+  margin-left: 5px;
+  color: var(--color-text-muted);
+  font-size: 10px;
   font-weight: 400;
 }
 
@@ -67,8 +78,8 @@
   height: 7px;
   flex: 0 0 auto;
   border-radius: 999px;
-  background: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+  background: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
 
 .diagram-stage {
@@ -79,9 +90,9 @@
   cursor: grab;
   user-select: none;
   background:
-    linear-gradient(#eef2f8 1px, transparent 1px),
-    linear-gradient(90deg, #eef2f8 1px, transparent 1px);
-  background-color: #fbfcfe;
+    linear-gradient(var(--color-diagram-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-diagram-grid) 1px, transparent 1px);
+  background-color: var(--color-surface-subtle);
   background-size: 22px 22px;
 }
 
@@ -100,11 +111,11 @@
   gap: 4px;
   margin: 12px;
   padding: 5px;
-  border: 1px solid #d8dee8;
+  border: 1px solid var(--color-border);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--color-surface-glass);
   cursor: default;
-  box-shadow: 0 10px 28px rgba(28, 42, 62, 0.14);
+  box-shadow: 0 10px 28px var(--color-shadow-soft);
 }
 
 .diagram-controls button {
@@ -114,23 +125,23 @@
   place-items: center;
   border: 0;
   border-radius: 50%;
-  color: #334155;
+  color: var(--color-text-label);
   background: transparent;
   cursor: pointer;
 }
 
 .diagram-controls button:hover:not(:disabled) {
-  background: #edf2f8;
+  background: var(--color-surface-muted);
 }
 
 .diagram-controls button:disabled {
   cursor: not-allowed;
-  color: #a5b1c2;
+  color: var(--color-text-muted);
 }
 
 .diagram-controls span {
   min-width: 46px;
-  color: #334155;
+  color: var(--color-text-label);
   font-size: 13px;
   font-weight: 800;
   text-align: center;
@@ -165,8 +176,8 @@
   width: fit-content;
   max-width: calc(100% - 40px);
   padding: 12px 14px;
-  border: 1px solid #fecdc7;
+  border: 1px solid var(--color-danger-border);
   border-radius: 8px;
-  color: #b42318;
-  background: #fff4f2;
+  color: var(--color-danger);
+  background: var(--color-danger-bg);
 }

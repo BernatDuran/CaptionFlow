@@ -57,8 +57,10 @@ export function buildChartSubtitle(config: AnalyticsChartConfig) {
   return base;
 }
 
-function chartPalette(count: number) {
-  const colors = ["#2563eb", "#0f766e", "#f59e0b", "#e11d48", "#7c3aed", "#16a34a", "#475569", "#0891b2", "#be123c"];
+function chartPalette(count: number, theme: "light" | "dark" = "light") {
+  const colors = theme === "dark"
+    ? ["#60a5fa", "#5eead4", "#fbbf24", "#fb7185", "#c084fc", "#4ade80", "#cbd5e1", "#22d3ee", "#fda4af"]
+    : ["#2563eb", "#0f766e", "#f59e0b", "#e11d48", "#7c3aed", "#16a34a", "#475569", "#0891b2", "#be123c"];
   return colors.slice(0, Math.max(1, Math.min(count, colors.length)));
 }
 
@@ -71,13 +73,17 @@ function aggregateValues(values: number[], aggregation: AnalyticsChartConfig["ag
   return values.reduce((total, value) => total + value, 0);
 }
 
-export function buildBarOption(config: AnalyticsChartConfig, records: AnalyticsRecord[], horizontal: boolean) {
+function truncateLabel(value: string, maxLength: number) {
+  return value.length > maxLength ? `${value.slice(0, maxLength - 3)}...` : value;
+}
+
+export function buildBarOption(config: AnalyticsChartConfig, records: AnalyticsRecord[], horizontal: boolean, theme: "light" | "dark" = "light", expanded = false) {
   const primaryDimension = config.dimension || "channelName";
   const legendDimension = config.legendDimension === primaryDimension ? undefined : config.legendDimension;
-  const points = aggregateByDimension(records, primaryDimension, config).slice(0, 14);
+  const points = aggregateByDimension(records, primaryDimension, config).slice(0, expanded ? 28 : 14);
   const labels = points.map((point) => point.label);
   const metric = config.ratioNumerator ? config.ratioNumerator : config.metric;
-  const legendPoints = legendDimension ? aggregateByDimension(records, legendDimension, config).slice(0, 8) : [];
+  const legendPoints = legendDimension ? aggregateByDimension(records, legendDimension, config).slice(0, expanded ? 12 : 8) : [];
   const series =
     legendDimension && legendPoints.length > 0
       ? legendPoints.map((legendPoint) => ({
@@ -93,7 +99,8 @@ export function buildBarOption(config: AnalyticsChartConfig, records: AnalyticsR
               dimensionValue: point.key
             };
           }),
-          barMaxWidth: 34,
+          barMaxWidth: expanded ? 42 : 34,
+          label: expanded ? { show: true, position: horizontal ? "right" : "top", formatter: ({ value }: { value: number }) => formatMetric(value, metric), fontSize: 11 } : undefined,
           emphasis: { focus: "series" }
         }))
       : [
@@ -104,7 +111,8 @@ export function buildBarOption(config: AnalyticsChartConfig, records: AnalyticsR
               dimensionKey: primaryDimension,
               dimensionValue: point.key
             })),
-            barMaxWidth: 34,
+            barMaxWidth: expanded ? 42 : 34,
+            label: expanded ? { show: true, position: horizontal ? "right" : "top", formatter: ({ value }: { value: number }) => formatMetric(value, metric), fontSize: 11 } : undefined,
             emphasis: { focus: "series" }
           }
         ];
@@ -112,43 +120,57 @@ export function buildBarOption(config: AnalyticsChartConfig, records: AnalyticsR
   return {
     empty: points.length === 0,
     option: {
-      color: chartPalette(series.length),
+      color: chartPalette(series.length, theme),
       legend: legendPoints.length ? { top: 0, type: "scroll", itemWidth: 10, itemHeight: 8, textStyle: { fontSize: 11 } } : undefined,
-      grid: { top: legendPoints.length ? 42 : 18, right: 14, bottom: horizontal ? 24 : 46, left: horizontal ? 86 : 42, containLabel: true },
+      grid: {
+        top: legendPoints.length ? 44 : 22,
+        right: expanded && horizontal ? 88 : expanded ? 32 : 14,
+        bottom: horizontal ? 28 : expanded ? 74 : 46,
+        left: horizontal ? (expanded ? 138 : 86) : 48,
+        containLabel: true
+      },
       tooltip: {
         trigger: "axis",
         valueFormatter: (value: number) => formatMetric(value, metric)
       },
       xAxis: horizontal
         ? { type: "value" }
-        : { type: "category", data: labels, axisLabel: { interval: 0, rotate: labels.length > 5 ? 24 : 0, width: 72, overflow: "truncate", hideOverlap: true } },
+        : { type: "category", data: labels, axisLabel: { interval: 0, rotate: labels.length > 5 ? (expanded ? 32 : 24) : 0, width: expanded ? 112 : 72, overflow: "truncate", hideOverlap: true } },
       yAxis: horizontal
-        ? { type: "category", data: labels, inverse: true, axisLabel: { width: 82, overflow: "truncate", hideOverlap: true } }
+        ? { type: "category", data: labels, inverse: true, axisLabel: { width: expanded ? 132 : 82, overflow: "truncate", hideOverlap: true } }
         : { type: "value" },
       series
     }
   };
 }
 
-export function buildPieOption(config: AnalyticsChartConfig, records: AnalyticsRecord[]) {
-  const points = aggregateByDimension(records, config.dimension || "provider", config).slice(0, 10);
+export function buildPieOption(config: AnalyticsChartConfig, records: AnalyticsRecord[], theme: "light" | "dark" = "light", expanded = false) {
+  const points = aggregateByDimension(records, config.dimension || "provider", config).slice(0, expanded ? 14 : 10);
   const metric = config.ratioNumerator ? config.ratioNumerator : config.metric;
 
   return {
     empty: points.length === 0,
     option: {
-      color: ["#2563eb", "#0f766e", "#f59e0b", "#e11d48", "#7c3aed", "#16a34a", "#475569"],
+      color: chartPalette(7, theme),
       tooltip: {
         trigger: "item",
         formatter: (params: { name: string; value: number; percent: number }) =>
           `${params.name}<br/>${formatMetric(params.value, metric)} (${params.percent}%)`
       },
-      legend: { bottom: 0, type: "scroll" },
+      legend: { bottom: 0, type: "scroll", itemWidth: 10, itemHeight: 8 },
       series: [
         {
           type: "pie",
-          radius: ["42%", "68%"],
-          center: ["50%", "44%"],
+          radius: expanded ? ["34%", "64%"] : ["42%", "68%"],
+          center: expanded ? ["50%", "48%"] : ["50%", "44%"],
+          label: expanded
+            ? {
+                show: true,
+                formatter: ({ name, percent, value }: { name: string; percent: number; value: number }) =>
+                  `${truncateLabel(name, 22)}\n${formatMetric(value, metric)} · ${percent}%`,
+                fontSize: 11
+              }
+            : undefined,
           data: points.map((point) => ({
             name: point.label,
             value: point.value,
@@ -161,7 +183,7 @@ export function buildPieOption(config: AnalyticsChartConfig, records: AnalyticsR
   };
 }
 
-export function buildScatterOption(config: AnalyticsChartConfig, records: AnalyticsRecord[]) {
+export function buildScatterOption(config: AnalyticsChartConfig, records: AnalyticsRecord[], theme: "light" | "dark" = "light", expanded = false) {
   const metricX = config.metricX || "videoDurationSeconds";
   const metricY = config.metricY || "totalTokens";
   const pointDimension = config.dimension || "videoTitle";
@@ -194,7 +216,7 @@ export function buildScatterOption(config: AnalyticsChartConfig, records: Analyt
       const bCount = Array.from(b.groups.values()).reduce((total, group) => total + group.records.length, 0);
       return bCount - aCount;
     })
-    .slice(0, 10)
+    .slice(0, expanded ? 14 : 10)
     .map((bucket) => {
       const data = Array.from(bucket.groups.entries())
         .map(([pointValue, group]): ScatterPoint | null => {
@@ -222,8 +244,17 @@ export function buildScatterOption(config: AnalyticsChartConfig, records: Analyt
       return {
         name: bucket.label,
         type: "scatter",
-        symbolSize: 11,
+        symbolSize: expanded ? 14 : 11,
         data,
+        label: expanded
+          ? {
+              show: true,
+              position: "top",
+              formatter: ({ data }: { data: ScatterPoint }) => truncateLabel(data.name, 18),
+              fontSize: 10
+            }
+          : undefined,
+        labelLayout: expanded ? { hideOverlap: true } : undefined,
         emphasis: { focus: "series" }
       };
     })
@@ -233,9 +264,9 @@ export function buildScatterOption(config: AnalyticsChartConfig, records: Analyt
   return {
     empty: pointCount === 0,
     option: {
-      color: chartPalette(series.length),
+      color: chartPalette(series.length, theme),
       legend: legendDimension ? { top: 0, type: "scroll", itemWidth: 10, itemHeight: 8, textStyle: { fontSize: 11 } } : undefined,
-      grid: { top: legendDimension ? 42 : 18, right: 18, bottom: 48, left: 50, containLabel: true },
+      grid: { top: legendDimension ? 48 : 28, right: expanded ? 38 : 18, bottom: expanded ? 62 : 48, left: expanded ? 70 : 50, containLabel: true },
       tooltip: {
         trigger: "item",
         formatter: (params: { data: ScatterPoint }) => {
@@ -244,14 +275,14 @@ export function buildScatterOption(config: AnalyticsChartConfig, records: Analyt
           return `${params.data.name}${legendLine}<br/>${getMetricLabel(metricX)}: ${formatMetric(params.data.value[0], metricX)}<br/>${getMetricLabel(metricY)}: ${formatMetric(params.data.value[1], metricY)}${countLine}`;
         }
       },
-      xAxis: { type: "value", name: getMetricLabel(metricX), nameLocation: "middle", nameGap: 30, nameTruncate: { maxWidth: 130 } },
-      yAxis: { type: "value", name: getMetricLabel(metricY), nameGap: 34, nameTruncate: { maxWidth: 120 } },
+      xAxis: { type: "value", name: getMetricLabel(metricX), nameLocation: "middle", nameGap: expanded ? 42 : 30, nameTruncate: { maxWidth: expanded ? 220 : 130 } },
+      yAxis: { type: "value", name: getMetricLabel(metricY), nameGap: expanded ? 48 : 34, nameTruncate: { maxWidth: expanded ? 180 : 120 } },
       series
     }
   };
 }
 
-export function buildHeatmapOption(config: AnalyticsChartConfig, records: AnalyticsRecord[]) {
+export function buildHeatmapOption(config: AnalyticsChartConfig, records: AnalyticsRecord[], theme: "light" | "dark" = "light", expanded = false) {
   const xDimension = config.dimension || "month";
   const yDimension = config.secondaryDimension || "model";
   const heatmap = aggregateHeatmap(records, xDimension, yDimension, config);
@@ -261,17 +292,17 @@ export function buildHeatmapOption(config: AnalyticsChartConfig, records: Analyt
   return {
     empty: heatmap.cells.length === 0,
     option: {
-      color: ["#2563eb"],
-      grid: { top: 18, right: 20, bottom: 48, left: 88, containLabel: true },
+      color: chartPalette(1, theme),
+      grid: { top: expanded ? 28 : 18, right: expanded ? 44 : 20, bottom: expanded ? 72 : 48, left: expanded ? 128 : 88, containLabel: true },
       tooltip: {
         formatter: (params: { data: { value: [number, number, number]; dimensionKey: AnalyticsDimensionKey; dimensionValue: string } }) => {
           const [xIndex, yIndex, value] = params.data.value;
           return `${formatDimensionValue(yDimension, heatmap.yValues[yIndex])}<br/>${formatDimensionValue(xDimension, heatmap.xValues[xIndex])}: ${formatMetric(value, metric)}`;
         }
       },
-      xAxis: { type: "category", data: heatmap.xValues.map((value) => formatDimensionValue(xDimension, value)), splitArea: { show: true }, axisLabel: { width: 76, overflow: "truncate", hideOverlap: true } },
-      yAxis: { type: "category", data: heatmap.yValues.map((value) => formatDimensionValue(yDimension, value)), splitArea: { show: true }, axisLabel: { width: 84, overflow: "truncate", hideOverlap: true } },
-      visualMap: { min: 0, max, calculable: true, orient: "horizontal", left: "center", bottom: 0, itemHeight: 78, textGap: 6 },
+      xAxis: { type: "category", data: heatmap.xValues.map((value) => formatDimensionValue(xDimension, value)), splitArea: { show: true }, axisLabel: { width: expanded ? 112 : 76, overflow: "truncate", hideOverlap: true } },
+      yAxis: { type: "category", data: heatmap.yValues.map((value) => formatDimensionValue(yDimension, value)), splitArea: { show: true }, axisLabel: { width: expanded ? 122 : 84, overflow: "truncate", hideOverlap: true } },
+      visualMap: { min: 0, max, calculable: true, orient: "horizontal", left: "center", bottom: 0, itemHeight: expanded ? 120 : 78, textGap: 6 },
       series: [
         {
           type: "heatmap",
@@ -280,6 +311,7 @@ export function buildHeatmapOption(config: AnalyticsChartConfig, records: Analyt
             dimensionKey: xDimension,
             dimensionValue: cell.x
           })),
+          label: expanded ? { show: true, formatter: ({ data }: { data: { value: [number, number, number] } }) => formatMetric(data.value[2], metric), fontSize: 10 } : undefined,
           emphasis: { itemStyle: { shadowBlur: 10, shadowColor: "rgba(15, 23, 42, 0.25)" } }
         }
       ]

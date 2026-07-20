@@ -2,8 +2,9 @@ import type { AnalyticsDimensionKey, AnalyticsRecord } from "../../shared/analyt
 
 export type AnalyticsDatasetResponse = {
   generatedAt: string;
-  records: AnalyticsRecord[];
-  unavailableUsageRuns: number;
+  records?: AnalyticsRecord[];
+  unavailableUsageRuns?: number;
+  unchanged?: boolean;
 };
 
 export type ChartClickPayload = {

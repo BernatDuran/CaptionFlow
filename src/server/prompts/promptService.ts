@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError, type DiagramPromptDefinition, type PromptDefinition } from "../types";
+import { atomicWriteFile } from "../storage/safeStorage";
 import { getRootDir } from "../config/configService";
 
 const PROMPTS_DIR = path.join(getRootDir(), "prompts");
@@ -122,7 +123,7 @@ export async function savePrompt(definition: Omit<PromptDefinition, "filename"> 
 
   const raw = lines.join("\n");
   await fs.mkdir(PROMPTS_DIR, { recursive: true });
-  await fs.writeFile(fullPath, raw, "utf8");
+  await atomicWriteFile(fullPath, raw);
   return toPromptDefinition(filename, raw);
 }
 

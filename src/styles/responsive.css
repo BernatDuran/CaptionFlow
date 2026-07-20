@@ -90,7 +90,7 @@
 
   .analytics-chart-panel {
     min-height: 350px;
-    padding: 12px;
+    padding: var(--space-3);
   }
 
   .analytics-chart-panel header {
@@ -99,12 +99,25 @@
   }
 
   .analytics-chart-controls {
+    grid-template-columns: 1fr;
     max-width: 100%;
-    justify-content: flex-start;
   }
 
   .analytics-chart-controls select {
-    max-width: min(100%, 168px);
+    max-width: 100%;
+  }
+
+  .analytics-chart-actions {
+    justify-content: flex-start;
+  }
+
+  .analytics-expanded-backdrop {
+    padding: 10px;
+  }
+
+  .analytics-expanded-dialog {
+    width: calc(100vw - 20px);
+    height: calc(100vh - 20px);
   }
 
   .analytics-builder-header {
@@ -152,7 +165,7 @@
   }
 
   .modal-backdrop {
-    padding: 12px;
+    padding: var(--space-3);
   }
 
   .result-modal,
@@ -170,11 +183,11 @@
   }
 
   .settings-modal-heading {
-    gap: 12px;
+    gap: var(--space-3);
   }
 
   .tabs-row {
-    gap: 8px;
+    gap: var(--space-2);
     overflow-x: auto;
     padding-bottom: 1px;
   }
@@ -185,7 +198,7 @@
 
   .prompts-settings-container {
     display: grid;
-    gap: 16px;
+    gap: var(--space-4);
   }
 
   .prompts-settings-sidebar {
@@ -195,7 +208,7 @@
     padding-right: 0;
     padding-bottom: 14px;
     border-right: 0;
-    border-bottom: 1px solid #e2e8f0;
+    border-bottom: 1px solid var(--color-border-soft);
   }
 
   .prompts-settings-list {
@@ -238,6 +251,11 @@
 
   .history-filters {
     grid-template-columns: 1fr;
+  }
+
+  .history-pagination {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .history-group-header {

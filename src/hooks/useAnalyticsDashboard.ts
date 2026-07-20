@@ -10,6 +10,8 @@ function ensureArtifactFilter(filters: AnalyticsFilters) {
   return filters;
 }
 
+let analyticsClientCache: { generatedAt: string; records: AnalyticsRecord[] } | null = null;
+
 export function useAnalyticsDashboard() {
   const [records, setRecords] = useState<AnalyticsRecord[]>([]);
   const [filters, setFilters] = useState<AnalyticsFilters>({ artifactType: "all" });
@@ -22,8 +24,15 @@ export function useAnalyticsDashboard() {
       setIsLoading(true);
       setError("");
       try {
-        const dataset = await apiFetch<AnalyticsDatasetResponse>("/api/analytics/dataset");
-        setRecords(dataset.records);
+        const suffix = analyticsClientCache ? `?since=${encodeURIComponent(analyticsClientCache.generatedAt)}` : "";
+        const dataset = await apiFetch<AnalyticsDatasetResponse>(`/api/analytics/dataset${suffix}`);
+        if (dataset.unchanged && analyticsClientCache) {
+          setRecords(analyticsClientCache.records);
+        } else {
+          const nextRecords = dataset.records || [];
+          analyticsClientCache = { generatedAt: dataset.generatedAt, records: nextRecords };
+          setRecords(nextRecords);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "No se pudo cargar la analitica.");
       } finally {

@@ -44,3 +44,28 @@ export const defaultTheme: PdfTheme = {
   table: { borderColor: "#e5e7eb", headerBackground: "#f9fafb", padding: 6 },
   colors: { link: "#1d4ed8" }
 };
+
+export type PdfThemeId = "compact" | "modern";
+
+export const pdfThemes: Record<PdfThemeId, PdfTheme> = {
+  compact: defaultTheme,
+  modern: {
+    ...defaultTheme,
+    name: "Moderno",
+    margin: 48,
+    paragraph: { ...defaultTheme.paragraph, size: 10.5, lineGap: 3.5, color: "#243044" },
+    heading: {
+      ...defaultTheme.heading,
+      1: { size: 22, color: "#1d4ed8", spaceBefore: 10, spaceAfter: 10 },
+      2: { size: 16, color: "#1e40af", spaceBefore: 9, spaceAfter: 6 },
+      3: { size: 13, color: "#334155", spaceBefore: 6, spaceAfter: 4 }
+    },
+    code: { ...defaultTheme.code, background: "#eff6ff" },
+    table: { ...defaultTheme.table, headerBackground: "#dbeafe" },
+    colors: { link: "#2563eb" }
+  }
+};
+
+export function getPdfTheme(value?: string) {
+  return value && value in pdfThemes ? pdfThemes[value as PdfThemeId] : defaultTheme;
+}

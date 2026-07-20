@@ -32,7 +32,13 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged }: 
         </IconButton>
       </header>
 
-      <div className="settings-modal-body">
+      <div
+        className="settings-modal-body"
+        id={`${settingsModal.activeTab}-panel`}
+        role="tabpanel"
+        aria-labelledby={`${settingsModal.activeTab}-tab`}
+        tabIndex={0}
+      >
         {settingsModal.activeTab === "prompts" ? (
           <PromptsSettings onPromptsChanged={() => onPromptsChanged?.()} />
         ) : (

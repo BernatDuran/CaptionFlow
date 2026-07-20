@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, Download, Eye, FileText, GitFork, Loader2, Trash2 } from "lucide-react";
 import type { DiagramPromptOption, HistoryRun } from "../api/types";
 import { formatDurationMs, formatModelShort, formatTokens } from "../utils/formatters";
@@ -52,6 +52,26 @@ export function DocumentActions({
     type: null
   });
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuId = useId();
+
+  function handleMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      setIsOpen(false);
+      setIsDiagramPickerOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End") return;
+    const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') || [])].filter((item) => !item.disabled);
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : event.key === "ArrowDown"
+      ? (current + 1) % items.length
+      : (current - 1 + items.length) % items.length;
+    items[next].focus();
+  }
 
   useEffect(() => {
     function handleClick(event: MouseEvent) {
@@ -70,11 +90,11 @@ export function DocumentActions({
     setDownloadModal({ isOpen: true, url, type: action });
   }
 
-  function executeDownload() {
+  function executeDownload(resolvedUrl?: string) {
     if (!downloadModal.url || !downloadModal.type) return;
     setBusyAction(downloadModal.type);
     window.setTimeout(() => setBusyAction(""), 1600);
-    window.location.href = downloadModal.url;
+    window.location.href = resolvedUrl || downloadModal.url;
   }
 
   function getPromptKind(prompt: DiagramPromptOption) {
@@ -108,14 +128,36 @@ export function DocumentActions({
 
   return (
     <div className="actions-menu" ref={menuRef}>
-      <button className="secondary-button compact-options-button" type="button" disabled={isBusy} onClick={() => setIsOpen((current) => !current)}>
+      <button
+        ref={triggerRef}
+        className="secondary-button compact-options-button"
+        type="button"
+        disabled={isBusy}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-controls={menuId}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setIsOpen(true);
+            requestAnimationFrame(() => menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus());
+          }
+        }}
+        onClick={() => setIsOpen((current) => !current)}
+      >
         {busyAction ? <Loader2 className="spin" size={17} /> : <Download size={17} />}
         {busyAction ? "Preparando" : "Opciones"}
         <ChevronDown size={16} />
       </button>
 
       {isOpen ? (
-        <div className={`actions-popover align-${align}${isDiagramPickerOpen ? " diagrams-open" : ""}`} role="menu">
+        <div
+          id={menuId}
+          className={`actions-popover align-${align}${isDiagramPickerOpen ? " diagrams-open" : ""}`}
+          role="menu"
+          aria-label="Acciones del documento"
+          onKeyDown={handleMenuKeyDown}
+        >
           {showOpen ? (
             <button
               role="menuitem"
@@ -168,7 +210,7 @@ export function DocumentActions({
                     : "";
                 return (
                   <div className="diagram-prompt-row" key={prompt.id}>
-                    <button className="diagram-prompt-action" type="button" onClick={() => triggerDiagram(prompt.id)}>
+                    <button role="menuitem" className="diagram-prompt-action" type="button" onClick={() => triggerDiagram(prompt.id)}>
                       <span>
                         {prompt.name}
                         {runSummary ? <small>{runSummary}</small> : null}
@@ -177,6 +219,7 @@ export function DocumentActions({
                     </button>
                     {isGeneratedType && onDeleteDiagram ? (
                       <button
+                        role="menuitem"
                         className="diagram-delete-button"
                         type="button"
                         aria-label={`Eliminar diagrama ${prompt.name}`}

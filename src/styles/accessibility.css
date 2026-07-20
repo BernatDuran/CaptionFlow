@@ -1,0 +1,57 @@
+/* Shared interaction rules kept separate from component presentation. */
+.icon-button,
+.small-action-button,
+.diagram-controls button,
+.diagram-delete-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .compact-options-button,
+  .history-group-delete,
+  .history-external-link,
+  .history-group-toggle,
+  .actions-popover > button,
+  .actions-popover [role="menuitem"],
+  [role="option"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.thinking-toast button {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-strong);
+  background: var(--color-surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .spin {
+    animation: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  button,
+  input,
+  select,
+  [role="option"],
+  [role="tab"] {
+    border-color: ButtonText;
+  }
+}

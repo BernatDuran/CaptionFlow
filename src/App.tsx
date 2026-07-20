@@ -1,18 +1,19 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { AlertCircle, BarChart3, Loader2, Settings } from "lucide-react";
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
+import { BarChart3, Loader2, Moon, Settings, Sun } from "lucide-react";
 import { apiFetch } from "./api/client";
 import type { ProcessResult } from "./api/types";
 import { ProcessingStatus } from "./components/ProcessingStatus";
 import { PromptSelector } from "./components/PromptSelector";
 import { ResultPreview } from "./components/ResultPreview";
 import { SettingsModal } from "./components/SettingsModal";
-import { AnalyticsDashboard } from "./components/AnalyticsDashboard";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { DiagramModal } from "./components/DiagramModal";
 import { PromptEditorModal } from "./components/PromptEditorModal";
 import { TextDisplayModal } from "./components/TextDisplayModal";
 import { Button, IconButton } from "./components/ui";
 import { ExistingDiagramConfirmDialog, ProcessConfirmationDialog } from "./components/AppDialogs";
+import { AppErrorSummary } from "./components/AppErrorSummary";
+import { FeatureErrorBoundary } from "./components/FeatureErrorBoundary";
 import { useCustomPrompt } from "./hooks/useCustomPrompt";
 import { useDiagramActions } from "./hooks/useDiagramActions";
 import { useDiagramPrompts } from "./hooks/useDiagramPrompts";
@@ -21,15 +22,22 @@ import { useProcessJob } from "./hooks/useProcessJob";
 import { usePrompts } from "./hooks/usePrompts";
 import { useProviderSummary } from "./hooks/useProviderSummary";
 import { useTextDocumentModal } from "./hooks/useTextDocumentModal";
+import { useTheme } from "./hooks/useTheme";
+
+const AnalyticsDashboard = lazy(() =>
+  import("./components/AnalyticsDashboard").then((module) => ({ default: module.AnalyticsDashboard }))
+);
 
 export function App() {
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeView, setActiveView] = useState<"main" | "analytics">("main");
+  const { theme, toggleTheme } = useTheme();
 
   const { error: promptsError, isLoadingPrompts, loadPrompts, prompts, selectedPrompt, setSelectedPrompt } = usePrompts();
   const { diagramPrompts, error: diagramPromptsError } = useDiagramPrompts();
-  const { error: historyError, history, isHistoryLoading, loadHistory } = useHistory();
+  const historyState = useHistory();
+  const { error: historyError, history, loadHistory } = historyState;
   const {
     activeProviderInfo,
     error: providerError,
@@ -39,12 +47,18 @@ export function App() {
   } = useProviderSummary(isSettingsOpen);
   const customPrompt = useCustomPrompt(prompts, selectedPrompt);
   const {
+    abandonTracking,
     cancelProcessConfirmation,
+    cancelProcessing,
     confirmProcessWithUnknownLimits,
     error: processError,
     isProcessing,
+    isCancelling,
     pendingProcessConfirmation,
     result,
+    retryProcessing,
+    canRetry,
+    retryMode,
     setError: setProcessError,
     setResult,
     startProcess,
@@ -64,14 +78,15 @@ export function App() {
     [isLoadingPrompts, isProcessing, selectedPrompt, youtubeUrl]
   );
 
-  const visibleError =
-    processError ||
-    promptsError ||
-    diagramPromptsError ||
-    historyError ||
-    providerError ||
-    diagramActions.error ||
-    textModal.error;
+  const visibleErrors = [
+    { source: "Procesamiento", message: processError },
+    { source: "Prompts", message: promptsError },
+    { source: "Diagramas", message: diagramPromptsError },
+    { source: "Historial", message: historyError },
+    { source: "Proveedor", message: providerError },
+    { source: "Diagrama", message: diagramActions.error },
+    { source: "Documento", message: textModal.error }
+  ];
 
   function handlePromptChange(value: string) {
     setSelectedPrompt(value);
@@ -109,8 +124,12 @@ export function App() {
 
   return (
     <main className="app-shell">
-      {activeView !== "analytics" ? (
-        <div className="top-action-buttons">
+      <div className="top-action-buttons">
+        <IconButton type="button" aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"} onClick={toggleTheme}>
+          {theme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
+        </IconButton>
+        {activeView !== "analytics" ? (
+          <>
           {isAnalyticsEnabled ? (
             <IconButton type="button" aria-label="Abrir analitica" onClick={() => setActiveView("analytics")}>
               <BarChart3 size={20} />
@@ -119,11 +138,16 @@ export function App() {
           <IconButton type="button" aria-label="Abrir configuracion" onClick={() => setIsSettingsOpen(true)}>
             <Settings size={20} />
           </IconButton>
-        </div>
-      ) : null}
+          </>
+        ) : null}
+      </div>
 
       {activeView === "analytics" && isAnalyticsEnabled ? (
-        <AnalyticsDashboard onBack={() => setActiveView("main")} />
+        <FeatureErrorBoundary feature="la analitica" onRetry={() => window.location.reload()}>
+          <Suspense fallback={<div className="analytics-loading" role="status">Cargando analitica...</div>}>
+            <AnalyticsDashboard theme={theme} onBack={() => setActiveView("main")} />
+          </Suspense>
+        </FeatureErrorBoundary>
       ) : (
         <section className="workspace">
           <div className="title-block">
@@ -166,22 +190,25 @@ export function App() {
             </Button>
           </form>
 
-          <ProcessingStatus status={status} isProcessing={isProcessing} />
+          <ProcessingStatus
+            status={status}
+            isProcessing={isProcessing}
+            isCancelling={isCancelling}
+            canRetry={canRetry}
+            onCancel={() => void cancelProcessing()}
+            onRetry={() => void retryProcessing()}
+            retryLabel={retryMode === "tracking" ? "Reanudar seguimiento" : "Reintentar proceso"}
+            onAbandon={abandonTracking}
+          />
 
-          {visibleError ? (
-            <div className="error-message" role="alert">
-              <AlertCircle size={18} />
-              <span>{visibleError}</span>
-            </div>
-          ) : null}
+          <AppErrorSummary errors={visibleErrors} />
 
           <HistoryPanel
-            items={history}
+            historyState={historyState}
             onOpen={handleOpenHistory}
             onDiagram={diagramActions.handleDiagram}
             onViewTranscript={textModal.handleViewTranscript}
             diagramPrompts={diagramPrompts}
-            isLoading={isHistoryLoading}
             diagramFilename={diagramActions.diagramFilename}
             onHistoryChanged={loadHistory}
           />
@@ -189,24 +216,29 @@ export function App() {
       )}
 
       {result ? (
-        <ResultPreview
-          result={result}
-          onClose={() => setResult(null)}
-          onDiagram={diagramActions.handleDiagram}
-          onViewPrompt={textModal.handleViewPrompt}
-          onViewTranscript={textModal.handleViewTranscript}
-          diagramPrompts={diagramPrompts}
-          historyItem={history.find((item) => item.filename === result.filename)}
-          isDiagramLoading={Boolean(diagramActions.diagramFilename)}
-        />
+        <FeatureErrorBoundary feature="la vista del documento" onRetry={() => setResult(null)}>
+          <ResultPreview
+            result={result}
+            onClose={() => setResult(null)}
+            onDiagram={diagramActions.handleDiagram}
+            onViewPrompt={textModal.handleViewPrompt}
+            onViewTranscript={textModal.handleViewTranscript}
+            diagramPrompts={diagramPrompts}
+            historyItem={history.find((item) => item.filename === result.filename)}
+            isDiagramLoading={Boolean(diagramActions.diagramFilename)}
+          />
+        </FeatureErrorBoundary>
       ) : null}
 
       {diagramActions.diagram ? (
-        <DiagramModal
-          title={diagramActions.diagram.title}
-          mermaidCode={diagramActions.diagram.mermaidCode}
-          onClose={diagramActions.closeDiagram}
-        />
+        <FeatureErrorBoundary feature="el diagrama" onRetry={diagramActions.closeDiagram}>
+          <DiagramModal
+            title={diagramActions.diagram.title}
+            mermaidCode={diagramActions.diagram.mermaidCode}
+            warning={diagramActions.diagram.warning}
+            onClose={diagramActions.closeDiagram}
+          />
+        </FeatureErrorBoundary>
       ) : null}
 
       <ProcessConfirmationDialog
@@ -245,10 +277,18 @@ export function App() {
         />
       ) : null}
 
-      {diagramActions.diagramFilename ? (
+      {diagramActions.diagramFilename || diagramActions.canRetryDiagram ? (
         <div className="thinking-toast" role="status" aria-live="polite">
           <Loader2 className="spin" size={17} />
-          Generando diagrama
+          <span>{diagramActions.diagramStatus || "Generando diagrama"}</span>
+          {diagramActions.canRetryDiagram ? (
+            <>
+              <button type="button" onClick={() => void diagramActions.retryDiagram()}>Reintentar</button>
+              <button type="button" onClick={diagramActions.abandonDiagramTracking}>Dejar de esperar</button>
+            </>
+          ) : (
+            <button type="button" onClick={() => void diagramActions.cancelDiagram()}>Cancelar</button>
+          )}
         </div>
       ) : null}
     </main>

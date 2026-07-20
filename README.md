@@ -20,8 +20,10 @@ La aplicacion no usa base de datos. Todo lo generado se guarda en una carpeta lo
 - Historial local agrupado por video, con filtros por canal, mes, modelo y diagramas.
 - Vista de resultado con metadatos, uso de tokens, tiempos, prompt y transcripcion.
 - Exportacion de Markdown y PDF.
+- PDF con preajustes Compacto y Moderno.
 - Generacion y visualizacion de diagramas Mermaid desde documentos existentes.
 - Dashboard de analitica con KPIs, filtros y graficos configurables.
+- Historial paginado en servidor y modo claro/oscuro persistente.
 - Ruta raiz de almacenamiento configurable desde la UI.
 
 ## Stack
@@ -72,6 +74,14 @@ NANOGPT_API_KEY=
 # Opcional
 PORT=8787
 MAX_TRANSCRIPT_CHARS=60000
+AI_REQUEST_TIMEOUT_MS=180000
+AI_MAX_RETRIES=2
+MAX_CONCURRENT_JOBS=2
+MAX_QUEUED_JOBS=20
+TRANSCRIPT_CACHE_TTL_MS=2592000000
+YTDLP_TIMEOUT_MS=120000
+CAPTIONFLOW_LOG_MAX_BYTES=5242880
+# CAPTIONFLOW_PROCESS_JOBS_PATH=C:\ruta\process-jobs.json
 ```
 
 `ACTIVE_PROVIDER` acepta:
@@ -194,6 +204,8 @@ La configuracion de dashboards de analitica se guarda en:
 config/analytics.dashboards.json
 ```
 
+Los errores inesperados del servidor se registran como JSON estructurado en `logs/captionflow.log`; al alcanzar el limite configurado se conserva una copia rotada en `logs/captionflow.log.1`.
+
 Estos archivos y carpetas estan ignorados por Git porque son datos locales o generados.
 
 ## Flujo de uso
@@ -270,7 +282,7 @@ El historial se reconstruye leyendo los archivos guardados en disco. Permite:
 
 ## Analitica
 
-La analitica se activa desde Configuracion. Lee los metadatos locales de resultados y diagramas para construir un dataset en memoria.
+La analitica se activa desde Configuracion. Usa el indice local del historial, conserva agregados globales y evita reenviar el dataset cuando no ha cambiado.
 
 Incluye:
 
@@ -300,6 +312,8 @@ POST   /api/settings
 POST   /api/restart
 POST   /api/process
 GET    /api/process/:jobId
+DELETE /api/process/:jobId
+POST   /api/process/:jobId/retry
 GET    /api/history
 GET    /api/results/:filename
 GET    /api/results/:filename/prompt

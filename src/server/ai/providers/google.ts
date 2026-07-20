@@ -1,6 +1,7 @@
 import { AppError, type GenerateTextInput } from "../../types";
 import { getApiKey } from "../../config/configService";
 import { normalizeGeminiUsage, type GeminiUsagePayload } from "../usage";
+import { fetchWithPolicy } from "../requestPolicy";
 
 type GeminiResponse = {
   candidates?: Array<{
@@ -22,7 +23,7 @@ export async function generateGoogleText(input: GenerateTextInput) {
     input.model
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const response = await fetch(url, {
+  const response = await fetchWithPolicy(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json"
@@ -33,7 +34,7 @@ export async function generateGoogleText(input: GenerateTextInput) {
         temperature: input.temperature
       }
     })
-  });
+  }, { provider: "Google Gemini", signal: input.signal });
 
   const data = (await response.json().catch(() => ({}))) as GeminiResponse;
   if (!response.ok) {

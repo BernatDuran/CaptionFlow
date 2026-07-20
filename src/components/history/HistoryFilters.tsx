@@ -37,7 +37,7 @@ export function HistoryFilters({
     <div className="history-filters" aria-label="Filtros de historial">
       <div className="history-filter-field">
         <span>Canal</span>
-        <HistoryFilterCombobox options={channelOptions} value={channelFilter} searchPlaceholder="Buscar canal..." onChange={onChannelChange} />
+        <HistoryFilterCombobox ariaLabel="Filtrar por canal" options={channelOptions} value={channelFilter} searchPlaceholder="Buscar canal..." onChange={onChannelChange} />
       </div>
       <label>
         <span>Buscar</span>
@@ -46,13 +46,13 @@ export function HistoryFilters({
           <input value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="Titulo..." />
         </div>
       </label>
-      <div className="history-filter-field">
+      <div className="history-filter-field history-filter-month">
         <span>Mes</span>
-        <HistoryFilterCombobox options={monthOptions} value={monthFilter} searchPlaceholder="Buscar mes..." onChange={onMonthChange} />
+        <HistoryFilterCombobox ariaLabel="Filtrar por mes" options={monthOptions} value={monthFilter} searchPlaceholder="Buscar mes..." onChange={onMonthChange} />
       </div>
-      <div className="history-filter-field">
+      <div className="history-filter-field history-filter-model">
         <span>Modelo</span>
-        <HistoryFilterCombobox options={modelOptions} value={modelFilter} searchPlaceholder="Buscar modelo..." onChange={onModelChange} />
+        <HistoryFilterCombobox ariaLabel="Filtrar por modelo" options={modelOptions} value={modelFilter} searchPlaceholder="Buscar modelo..." onChange={onModelChange} />
       </div>
       <label className="history-diagram-filter">
         <input

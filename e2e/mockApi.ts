@@ -1,0 +1,149 @@
+import type { Page, Route } from "@playwright/test";
+
+export type MockApiState = {
+  processMode?: "complete" | "running" | "interrupted";
+  processPolls: number;
+  retried: boolean;
+  cancelled: boolean;
+  diagramPolls: number;
+};
+
+const result = {
+  markdown: "# Documento de prueba\n\nContenido generado correctamente.",
+  filename: "documento-prueba.md",
+  downloadUrl: "/api/download/documento-prueba.md",
+  pdfUrl: "/api/pdf/documento-prueba.md",
+  metadata: {
+    provider: "openai",
+    model: "gpt-4.1-mini",
+    prompt: "Resumen",
+    title: "Video de prueba",
+    videoUrl: "https://www.youtube.com/watch?v=abcdefghijk",
+    channelName: "Canal local",
+    durationSeconds: 600,
+    durationText: "10:00",
+    transcriptLanguage: "es",
+    transcriptWords: 1200,
+    outputWords: 240,
+    transcriptRef: "by-video/abcdefghijk.es.official.txt",
+    transcriptSource: "official",
+    processedAt: "2026-07-19T10:00:00.000Z"
+  }
+};
+
+const historyItem = {
+  filename: result.filename,
+  downloadUrl: result.downloadUrl,
+  pdfUrl: result.pdfUrl,
+  hasDiagram: false,
+  title: "Resumen",
+  videoTitle: "Video de prueba",
+  videoUrl: result.metadata.videoUrl,
+  channelName: "Canal local",
+  provider: "openai",
+  model: "gpt-4.1-mini",
+  promptName: "Resumen",
+  transcriptWords: 1200,
+  outputWords: 240,
+  durationSeconds: 600,
+  durationText: "10:00",
+  transcriptLanguage: "es",
+  transcriptSource: "official",
+  processedAt: "2026-07-19T10:00:00.000Z",
+  createdAt: "2026-07-19T10:00:00.000Z",
+  size: 2048
+};
+
+function json(route: Route, body: unknown, status = 200) {
+  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+}
+
+export async function installMockApi(page: Page, input: Partial<MockApiState> = {}) {
+  const state: MockApiState = {
+    processMode: "complete",
+    processPolls: 0,
+    retried: false,
+    cancelled: false,
+    diagramPolls: 0,
+    ...input
+  };
+
+  await page.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    const pathname = url.pathname;
+
+    if (pathname === "/api/prompts") {
+      return json(route, { prompts: [{ id: "summary", name: "Resumen", description: "Resumen", outputFilenamePrefix: "resumen", temperature: 0.2, content: "Resume" }] });
+    }
+    if (pathname === "/api/diagram-prompts") {
+      return json(route, { prompts: [{ id: "flowchart", name: "Flujo", description: "Flujo principal", diagramType: "flowchart", temperature: 0.2 }] });
+    }
+    if (pathname === "/api/providers") {
+      return json(route, { providers: [{ id: "openai", name: "OpenAI", configured: true }], activeProvider: "openai", selectedModels: { openai: "gpt-4.1-mini" }, minimumModelContextTokens: 4000, analyticsEnabled: true });
+    }
+    if (pathname === "/api/models") {
+      return json(route, { models: [{ id: "gpt-4.1-mini", label: "GPT-4.1 mini", limits: { maxInputTokens: 100000 } }] });
+    }
+    if (pathname === "/api/settings") {
+      return json(route, { activeProvider: "openai", selectedModels: { openai: "gpt-4.1-mini" }, minimumModelContextTokens: 4000, analyticsEnabled: true });
+    }
+    if (pathname === "/api/analytics/settings") {
+      return json(route, { analyticsEnabled: true, dashboards: [] });
+    }
+    if (pathname === "/api/history") {
+      return json(route, {
+        items: [historyItem],
+        pagination: { page: 1, pageSize: 10, totalPages: 1, totalGroups: 1, totalItems: 1 },
+        summary: { uniqueChannels: 1 },
+        facets: { channels: [{ value: "Canal local", count: 1 }], models: [{ value: "gpt-4.1-mini", count: 1 }], months: [{ value: "2026-07", count: 1 }] }
+      });
+    }
+    if (pathname === "/api/analytics/dataset") {
+      return json(route, {
+        generatedAt: "2026-07-19T10:00:00.000Z",
+        records: [{
+          filename: result.filename, title: "Resumen", videoTitle: "Video de prueba", videoUrl: result.metadata.videoUrl,
+          channelName: "Canal local", provider: "openai", model: "gpt-4.1-mini", promptName: "Resumen", artifactType: "all",
+          hasDiagram: false, diagramCount: 0, diagramKinds: [], processedAt: "2026-07-19T10:00:00.000Z", month: "2026-07",
+          transcriptLanguage: "es", transcriptSource: "official", totalTokens: 2400, inputTokens: 2000, outputTokens: 400,
+          processingDurationMs: 8000, videoDurationSeconds: 600, transcriptWords: 1200, outputWords: 240, documentCount: 1,
+          tokensPerVideoMinute: 240, tokensPerInputWord: 2, tokensPerOutputWord: 10, processingSecondsPerVideoMinute: 0.8,
+          outputWordsPerInputWord: 0.2, unavailableUsageRuns: 0
+        }]
+      });
+    }
+    if (pathname === "/api/process" && method === "POST") {
+      return json(route, { jobId: "job-process", status: "queued", step: "En cola" }, 202);
+    }
+    if (pathname === "/api/process/job-process/retry" && method === "POST") {
+      state.retried = true;
+      return json(route, { id: "job-process", status: "queued", step: "En cola para reintento" }, 202);
+    }
+    if (pathname === "/api/process/job-process" && method === "DELETE") {
+      state.cancelled = true;
+      return json(route, { id: "job-process", status: "cancelled", step: "Cancelado" });
+    }
+    if (pathname === "/api/process/job-process") {
+      state.processPolls += 1;
+      if (state.processMode === "interrupted" && !state.retried) {
+        return json(route, { id: "job-process", status: "interrupted", step: "Proceso interrumpido", canRetry: true, error: { code: "PROCESS_INTERRUPTED", message: "El servidor se reinicio durante el proceso." } });
+      }
+      if (state.processMode === "running" && !state.cancelled) {
+        return json(route, { id: "job-process", status: "running", step: "Enviando a IA (5/6)" });
+      }
+      return json(route, { id: "job-process", status: state.cancelled ? "cancelled" : "completed", step: state.cancelled ? "Cancelado" : "Completado", result: state.cancelled ? undefined : result });
+    }
+    if (pathname === "/api/results/documento-prueba.md") return json(route, result);
+    if (pathname === "/api/diagram" && method === "POST") return json(route, { jobId: "job-diagram", status: "queued", step: "En cola" }, 202);
+    if (pathname === "/api/diagram-jobs/job-diagram") {
+      state.diagramPolls += 1;
+      return json(route, { id: "job-diagram", status: "completed", step: "Completado", result: { mermaid: "flowchart TD\n  A[Inicio] --> B[Fin]" } });
+    }
+
+    return json(route, { error: { code: "MOCK_NOT_FOUND", message: `Ruta no simulada: ${method} ${pathname}` } }, 404);
+  });
+
+  return state;
+}
