@@ -16,6 +16,7 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
   const [activeTab, setActiveTab] = useState<SettingsTab>("models");
   const [providers, setProviders] = useState<Provider[]>([]);
   const [models, setModels] = useState<ModelOption[]>([]);
+  const [modelsProvider, setModelsProvider] = useState<ProviderId | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -30,7 +31,7 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
     setSettings({
       activeProvider: data.activeProvider,
       selectedModels: data.selectedModels,
-      minimumModelContextTokens: data.minimumModelContextTokens ?? 4000,
+      minimumModelContextTokens: data.minimumModelContextTokens ?? 0,
       outputRootDir: data.outputRootDir ?? "",
       analyticsEnabled: data.analyticsEnabled ?? false
     });
@@ -59,20 +60,24 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
   useEffect(() => {
     if (!settings?.activeProvider) return;
 
-    let isMounted = true;
+    const provider = settings.activeProvider;
+    const controller = new AbortController();
     setIsLoadingModels(true);
-    apiFetch<{ models: ModelOption[] }>(`/api/models?provider=${settings.activeProvider}`)
+    setModels([]);
+    setModelsProvider(null);
+    apiFetch<{ models: ModelOption[] }>(`/api/models?provider=${provider}`, { signal: controller.signal })
       .then((data) => {
-        if (!isMounted) return;
+        if (controller.signal.aborted) return;
         setModels(data.models);
-        if (!settings.selectedModels[settings.activeProvider] && data.models[0]) {
+        setModelsProvider(provider);
+        if (!settings.selectedModels[provider] && data.models[0]) {
           setSettings((current) =>
-            current
+            current && current.activeProvider === provider
               ? {
                   ...current,
                   selectedModels: {
                     ...current.selectedModels,
-                    [current.activeProvider]: data.models[0].id
+                    [provider]: data.models[0].id
                   }
                 }
               : current
@@ -80,16 +85,19 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
         }
       })
       .catch((err) => {
-        if (isMounted) setError(err instanceof Error ? err.message : "No se pudieron cargar los modelos.");
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "No se pudieron cargar los modelos.");
       })
       .finally(() => {
-        if (isMounted) setIsLoadingModels(false);
+        if (!controller.signal.aborted) setIsLoadingModels(false);
       });
 
     return () => {
-      isMounted = false;
+      controller.abort();
     };
   }, [settings?.activeProvider]);
+
+  const hasModelsForActiveProvider = modelsProvider === settings?.activeProvider;
+  const activeProviderModels = hasModelsForActiveProvider ? models : [];
 
   const activeProvider = useMemo(
     () => providers.find((provider) => provider.id === settings?.activeProvider),
@@ -97,18 +105,18 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
   );
 
   const filteredModels = useMemo(() => {
-    const minimumContext = settings?.minimumModelContextTokens ?? 4000;
-    return models.filter((model) => {
+    const minimumContext = settings?.minimumModelContextTokens ?? 0;
+    return activeProviderModels.filter((model) => {
       const contextTokens = getModelContextTokens(model);
       return !contextTokens || contextTokens >= minimumContext;
     });
-  }, [models, settings?.minimumModelContextTokens]);
+  }, [activeProviderModels, settings?.minimumModelContextTokens]);
 
   const contextOptions = useMemo(
     () =>
       CONTEXT_PRESETS.map((tokens) => {
-        const unknownCount = models.filter((model) => !getModelContextTokens(model)).length;
-        const count = models.filter((model) => {
+        const unknownCount = activeProviderModels.filter((model) => !getModelContextTokens(model)).length;
+        const count = activeProviderModels.filter((model) => {
           const contextTokens = getModelContextTokens(model);
           return Boolean(contextTokens && contextTokens >= tokens);
         }).length;
@@ -120,11 +128,11 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
           unknownCount
         };
       }),
-    [models]
+    [activeProviderModels]
   );
 
   useEffect(() => {
-    if (!settings || isLoadingModels || filteredModels.length === 0) return;
+    if (!settings || !hasModelsForActiveProvider || isLoadingModels || filteredModels.length === 0) return;
     const selectedModel = settings.selectedModels[settings.activeProvider];
     if (!selectedModel || filteredModels.some((model) => model.id === selectedModel)) return;
 
@@ -139,7 +147,7 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
           }
         : current
     );
-  }, [filteredModels, isLoadingModels, settings]);
+  }, [filteredModels, hasModelsForActiveProvider, isLoadingModels, settings]);
 
   function updateSettings(patch: Partial<Settings>) {
     setSettings((current) => (current ? { ...current, ...patch } : current));
@@ -234,7 +242,7 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
     handleRestart,
     handleSave,
     isAnalyticsConfirmOpen,
-    isLoadingModels,
+    isLoadingModels: isLoadingModels || !hasModelsForActiveProvider,
     isLoadingSettings,
     isRestarting,
     providers,

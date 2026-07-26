@@ -81,7 +81,7 @@ app.get("/api/providers", async (_req, res) => {
     })),
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
-    minimumModelContextTokens: settings.minimumModelContextTokens,
+    minimumModelContextTokens: settings.minimumModelContextTokens ?? 0,
     outputRootDir: settings.outputRootDir,
     analyticsEnabled: settings.analyticsEnabled
   });
@@ -181,7 +181,7 @@ app.post("/api/restart", async (_req, res) => {
     })),
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
-    minimumModelContextTokens: settings.minimumModelContextTokens,
+    minimumModelContextTokens: settings.minimumModelContextTokens ?? 0,
     outputRootDir: settings.outputRootDir,
     analyticsEnabled: settings.analyticsEnabled
   });

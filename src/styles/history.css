@@ -135,6 +135,16 @@
   border-radius: 8px;
 }
 
+.history-group.is-active-video {
+  border-color: var(--color-primary);
+  background: var(--color-primary-subtle);
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+
+.history-group.is-active-video .history-group-header {
+  background: var(--color-primary-subtle);
+}
+
 .history-group-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -212,26 +222,13 @@
   text-overflow: ellipsis;
 }
 
-.history-external-link {
-  width: 22px;
-  height: 22px;
-  flex: 0 0 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-muted);
-}
-
-.history-external-link:hover svg {
-  color: var(--color-primary-strong);
-}
-
-.history-group-delete {
+.history-group-action-button {
   width: 22px;
   height: 22px;
   flex: 0 0 auto;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 6px;
   color: var(--color-text-muted);
@@ -242,9 +239,14 @@
     background 0.15s ease;
 }
 
-.history-group-delete svg {
+.history-group-action-button svg {
   color: currentColor;
   transition: color 0.15s ease;
+}
+
+.history-group-action-button:hover,
+.history-external-link:hover {
+  color: var(--color-primary-strong);
 }
 
 .history-group-delete:hover {

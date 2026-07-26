@@ -108,6 +108,7 @@ export function ModelsSettingsTab({
             <div className="settings-model-loading">Cargando modelos...</div>
           ) : (
             <ModelCombobox
+              key={settings.activeProvider}
               models={filteredModels}
               value={settings.selectedModels[settings.activeProvider] || ""}
               provider={settings.activeProvider}
@@ -117,9 +118,9 @@ export function ModelsSettingsTab({
         </label>
 
         <label className="minimum-context-filter-field">
-          <span className="minimum-context-filter-label">Filtrar modelos con contexto mínimo superior a</span>
+          <span className="minimum-context-filter-label">Contexto mínimo del modelo</span>
           <ContextPresetCombobox
-            value={settings.minimumModelContextTokens ?? 4000}
+            value={settings.minimumModelContextTokens ?? 0}
             options={contextOptions}
             onChange={onMinimumContextChange}
           />

@@ -82,7 +82,7 @@ function defaultLocalSettings(activeProvider = getConfiguredProvider()): LocalSe
       google: MODEL_CATALOG.google[0]?.id,
       nanogpt: MODEL_CATALOG.nanogpt[0]?.id
     },
-    minimumModelContextTokens: 4000,
+    minimumModelContextTokens: 0,
     analyticsEnabled: false
   };
 }
@@ -150,7 +150,7 @@ export async function writeLocalSettings(settings: LocalSettings) {
   const safeSettings: LocalSettings = {
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
-    minimumModelContextTokens: settings.minimumModelContextTokens ?? 4000,
+    minimumModelContextTokens: settings.minimumModelContextTokens ?? 0,
     outputRootDir: normalizeOutputRootDir(settings.outputRootDir),
     analyticsEnabled: settings.analyticsEnabled ?? false
   };

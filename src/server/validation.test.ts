@@ -26,6 +26,17 @@ test("requires a selected model for the active provider", () => {
   assert.throws(() => parseSettingsInput({ activeProvider: "openai", selectedModels: {}, analyticsEnabled: false }), isValidationError);
 });
 
+test("allows disabling the minimum model context filter", () => {
+  const settings = parseSettingsInput({
+    activeProvider: "openai",
+    selectedModels: { openai: "gpt-4.1-mini" },
+    minimumModelContextTokens: 0,
+    analyticsEnabled: false
+  });
+
+  assert.equal(settings.minimumModelContextTokens, 0);
+});
+
 test("limits analytics dashboard complexity", () => {
   assert.throws(() => assertDashboardPayload({ name: "Dashboard", charts: Array.from({ length: 25 }, () => ({})) }), isValidationError);
 });

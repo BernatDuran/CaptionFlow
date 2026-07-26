@@ -79,7 +79,7 @@ export function parseSettingsInput(value: unknown): LocalSettings {
   return {
     activeProvider,
     selectedModels,
-    minimumModelContextTokens: number(body.minimumModelContextTokens, "El contexto minimo", 1_000, 10_000_000),
+    minimumModelContextTokens: number(body.minimumModelContextTokens, "El contexto minimo", 0, 10_000_000),
     outputRootDir: string(body.outputRootDir, "la ruta de almacenamiento", { max: 2048 }),
     analyticsEnabled: boolean(body.analyticsEnabled, "analyticsEnabled")
   };

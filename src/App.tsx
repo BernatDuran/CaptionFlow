@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BarChart3, Loader2, Moon, Settings, Sun } from "lucide-react";
 import { apiFetch } from "./api/client";
 import type { ProcessResult } from "./api/types";
@@ -36,6 +36,7 @@ export function App() {
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeView, setActiveView] = useState<"main" | "analytics">("main");
+  const youtubeInputRef = useRef<HTMLInputElement>(null);
   const { theme, toggleTheme } = useTheme();
 
   const { error: promptsError, isLoadingPrompts, loadPrompts, prompts, selectedPrompt, setSelectedPrompt } = usePrompts();
@@ -107,6 +108,12 @@ export function App() {
     });
   }
 
+  function handleUseHistoryVideoUrl(url: string) {
+    setYoutubeUrl(url);
+    youtubeInputRef.current?.focus();
+    youtubeInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   async function handleOpenHistory(filename: string) {
     setProcessError("");
     try {
@@ -163,6 +170,7 @@ export function App() {
             <label className="field">
               <span>URL de YouTube</span>
               <input
+                ref={youtubeInputRef}
                 type="url"
                 value={youtubeUrl}
                 onChange={(event) => setYoutubeUrl(event.target.value)}
@@ -209,9 +217,11 @@ export function App() {
 
           <HistoryPanel
             historyState={historyState}
+            activeVideoUrl={youtubeUrl}
             onOpen={handleOpenHistory}
             onDiagram={diagramActions.handleDiagram}
             onViewTranscript={textModal.handleViewTranscript}
+            onUseVideoUrl={handleUseHistoryVideoUrl}
             diagramPrompts={diagramPrompts}
             diagramFilename={diagramActions.diagramFilename}
             onHistoryChanged={loadHistory}

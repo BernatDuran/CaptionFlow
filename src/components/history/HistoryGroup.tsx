@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ExternalLink, Eye, GitFork, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ClipboardPaste, ExternalLink, Eye, GitFork, Trash2 } from "lucide-react";
 import type { DiagramPromptOption, HistoryItem } from "../../api/types";
 import { formatVideoDuration } from "../../utils/formatters";
 import { DocumentActions } from "../DocumentActions";
@@ -10,6 +10,7 @@ type HistoryGroupProps = {
   diagramFilename?: string;
   diagramPrompts: DiagramPromptOption[];
   group: HistoryGroupType;
+  isActiveVideo?: boolean;
   isExpanded: boolean;
   onDeleteDiagram: (filename: string, prompt: DiagramPromptOption) => void;
   onDeleteResult: (item: HistoryItem) => void;
@@ -17,6 +18,7 @@ type HistoryGroupProps = {
   onDiagram: (filename: string, promptId: string, mode?: "confirm" | "generate") => void;
   onOpen: (filename: string) => void;
   onToggle: (videoId: string) => void;
+  onUseVideoUrl?: (url: string) => void;
   onViewTranscript?: (filename: string) => void;
 };
 
@@ -24,6 +26,7 @@ export function HistoryGroup({
   diagramFilename,
   diagramPrompts,
   group,
+  isActiveVideo = false,
   isExpanded,
   onDeleteDiagram,
   onDeleteResult,
@@ -31,14 +34,18 @@ export function HistoryGroup({
   onDiagram,
   onOpen,
   onToggle,
+  onUseVideoUrl,
   onViewTranscript
 }: HistoryGroupProps) {
+  const hasVideoUrl = group.videoId.startsWith("http");
+
   return (
-    <div className="history-group">
+    <div className={`history-group${isActiveVideo ? " is-active-video" : ""}`} data-active-video={isActiveVideo || undefined}>
       <div className="history-group-header">
         <button
           className="history-group-toggle"
           type="button"
+          aria-current={isActiveVideo ? "true" : undefined}
           aria-expanded={isExpanded}
           onClick={() => onToggle(group.videoId)}
         >
@@ -54,20 +61,31 @@ export function HistoryGroup({
           </span>
         </button>
         <div className="history-group-actions">
-          {group.videoId.startsWith("http") ? (
-            <a
-              href={group.videoId}
-              target="_blank"
-              rel="noreferrer"
-              title="Abrir video de YouTube"
-              className="history-external-link"
-              aria-label={`Abrir video ${group.title} en YouTube`}
-            >
-              <ExternalLink size={12} />
-            </a>
+          {hasVideoUrl ? (
+            <>
+              <button
+                className="history-group-action-button"
+                type="button"
+                title="Cargar URL en el formulario"
+                aria-label={`Cargar URL de ${group.title} en el formulario`}
+                onClick={() => onUseVideoUrl?.(group.videoId)}
+              >
+                <ClipboardPaste size={12} />
+              </button>
+              <a
+                href={group.videoId}
+                target="_blank"
+                rel="noreferrer"
+                title="Abrir video de YouTube"
+                className="history-group-action-button history-external-link"
+                aria-label={`Abrir video ${group.title} en YouTube`}
+              >
+                <ExternalLink size={12} />
+              </a>
+            </>
           ) : null}
           <button
-            className="history-group-delete"
+            className="history-group-action-button history-group-delete"
             type="button"
             title="Eliminar video del historial"
             aria-label={`Eliminar video ${group.title}`}

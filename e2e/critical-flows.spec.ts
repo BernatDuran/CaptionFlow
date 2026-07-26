@@ -34,6 +34,27 @@ test("permite continuar tras advertir que el modelo no informa su contexto", asy
   expect(state.processAllowsUnknownLimits).toBe(true);
 });
 
+test("carga desde historial la URL del video para reprocesarlo", async ({ page }) => {
+  await installMockApi(page);
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "Cargar URL de Video de prueba en el formulario" }).click();
+  await expect(page.getByPlaceholder("https://www.youtube.com/watch?v=...")).toHaveValue("https://www.youtube.com/watch?v=abcdefghijk");
+  await expect(page.locator(".history-group")).toHaveClass(/is-active-video/);
+});
+
+test("actualiza el catálogo de modelos al cambiar de proveedor", async ({ page }) => {
+  await installMockApi(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Abrir configuracion" }).click();
+
+  await page.getByLabel("Proveedor de IA").selectOption("nanogpt");
+  await expect(page.locator(".model-combobox-trigger")).toContainText("qwen3.5-397b-a17b");
+  await page.getByRole("button", { name: "Seleccionar modelo" }).click();
+  await expect(page.getByRole("option", { name: /qwen3\.5-397b-a17b/i })).toBeVisible();
+  await expect(page.getByRole("option", { name: /gpt-4\.1 mini/i })).toHaveCount(0);
+});
+
 test("recupera un trabajo interrumpido y permite reintentarlo", async ({ page }) => {
   const state = await installMockApi(page, { processMode: "interrupted" });
   await page.addInitScript(() => sessionStorage.setItem("captionflow.activeProcessJob", "job-process"));

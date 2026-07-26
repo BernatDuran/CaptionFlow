@@ -73,6 +73,26 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
     ...input
   };
   let dashboards: AnalyticsDashboardConfig[] = [];
+  let settings = {
+    activeProvider: "openai" as const,
+    selectedModels: {
+      openai: "gpt-4.1-mini",
+      google: "gemini-2.0-flash",
+      nanogpt: "qwen/qwen3.5-397b-a17b"
+    },
+    minimumModelContextTokens: 4000,
+    analyticsEnabled: true
+  };
+  const providers = [
+    { id: "openai", name: "OpenAI", configured: true },
+    { id: "google", name: "Google Gemini", configured: true },
+    { id: "nanogpt", name: "Nano-GPT", configured: true }
+  ];
+  const modelsByProvider = {
+    openai: [{ id: "gpt-4.1-mini", label: "GPT-4.1 mini", limits: { maxInputTokens: 100000 } }],
+    google: [{ id: "gemini-2.0-flash", label: "Gemini 2.0 Flash", limits: { maxInputTokens: 1000000 } }],
+    nanogpt: [{ id: "qwen/qwen3.5-397b-a17b", label: "Qwen 3.5", limits: { maxInputTokens: 32000 } }]
+  };
 
   await page.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
     const request = route.request();
@@ -87,13 +107,17 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
       return json(route, { prompts: [{ id: "flowchart", name: "Flujo", description: "Flujo principal", diagramType: "flowchart", temperature: 0.2 }] });
     }
     if (pathname === "/api/providers") {
-      return json(route, { providers: [{ id: "openai", name: "OpenAI", configured: true }], activeProvider: "openai", selectedModels: { openai: "gpt-4.1-mini" }, minimumModelContextTokens: 4000, analyticsEnabled: true });
+      return json(route, { providers, ...settings });
     }
     if (pathname === "/api/models") {
-      return json(route, { models: [{ id: "gpt-4.1-mini", label: "GPT-4.1 mini", limits: { maxInputTokens: 100000 } }] });
+      const provider = url.searchParams.get("provider") as keyof typeof modelsByProvider;
+      return json(route, { models: modelsByProvider[provider] || [] });
     }
     if (pathname === "/api/settings") {
-      return json(route, { activeProvider: "openai", selectedModels: { openai: "gpt-4.1-mini" }, minimumModelContextTokens: 4000, analyticsEnabled: true });
+      if (method === "POST") {
+        settings = JSON.parse(request.postData() || "{}") as typeof settings;
+      }
+      return json(route, settings);
     }
     if (pathname === "/api/analytics/settings") {
       return json(route, { analyticsEnabled: true, dashboards });

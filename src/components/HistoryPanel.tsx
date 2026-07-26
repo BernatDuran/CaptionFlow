@@ -15,6 +15,8 @@ type HistoryPanelProps = {
   onOpen: (filename: string) => void;
   onDiagram: (filename: string, promptId: string, mode?: "confirm" | "generate") => void;
   onViewTranscript?: (filename: string) => void;
+  onUseVideoUrl?: (url: string) => void;
+  activeVideoUrl?: string;
   diagramPrompts: DiagramPromptOption[];
   diagramFilename?: string;
   onHistoryChanged?: () => void | Promise<void>;
@@ -42,11 +44,30 @@ function groupPageItems(items: HistoryItem[]) {
   return [...groups.values()];
 }
 
+function getYoutubeVideoId(value?: string) {
+  const rawUrl = value?.trim();
+  if (!rawUrl) return undefined;
+
+  try {
+    const parsed = new URL(rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`);
+    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
+    if (host === "youtu.be") return parsed.pathname.split("/").filter(Boolean)[0];
+    if (host !== "youtube.com" && host !== "m.youtube.com") return undefined;
+    if (parsed.pathname === "/watch") return parsed.searchParams.get("v") || undefined;
+    const [kind, id] = parsed.pathname.split("/").filter(Boolean);
+    return kind === "shorts" ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function HistoryPanel({
   historyState,
   onOpen,
   onDiagram,
   onViewTranscript,
+  onUseVideoUrl,
+  activeVideoUrl,
   diagramPrompts,
   diagramFilename,
   onHistoryChanged
@@ -54,6 +75,7 @@ export function HistoryPanel({
   const deletion = useHistoryDeletion({ onHistoryChanged });
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const groupedItems = useMemo(() => groupPageItems(historyState.history), [historyState.history]);
+  const activeVideoId = getYoutubeVideoId(activeVideoUrl);
 
   function toggleGroup(videoId: string) {
     setExpandedGroups((prev) => {
@@ -105,6 +127,7 @@ export function HistoryPanel({
                 diagramFilename={diagramFilename}
                 diagramPrompts={diagramPrompts}
                 group={group}
+                isActiveVideo={Boolean(activeVideoId && getYoutubeVideoId(group.videoId) === activeVideoId)}
                 isExpanded={expandedGroups.has(group.videoId)}
                 onDeleteDiagram={deletion.requestDeleteDiagram}
                 onDeleteResult={deletion.requestDeleteResult}
@@ -112,6 +135,7 @@ export function HistoryPanel({
                 onDiagram={onDiagram}
                 onOpen={onOpen}
                 onToggle={toggleGroup}
+                onUseVideoUrl={onUseVideoUrl}
                 onViewTranscript={onViewTranscript}
               />
             ))}
