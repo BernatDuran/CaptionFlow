@@ -4,7 +4,9 @@ import type { ProviderId, ProvidersResponse } from "../api/types";
 import { formatModelDisplayId, formatTokenLimitSummary } from "../utils/formatters";
 
 export type ActiveProviderInfo = {
+  providerId: ProviderId;
   providerName: string;
+  modelId: string;
   modelLabel: string;
   maxInputTokens?: number | null;
   tokenSummary: string;
@@ -29,7 +31,9 @@ export function useProviderSummary(refreshKey: unknown) {
       );
       const model = modelsData.models.find((item) => item.id === modelId);
       setActiveProviderInfo({
+        providerId: data.activeProvider as ProviderId,
         providerName: provider.name,
+        modelId,
         modelLabel: formatModelDisplayId(model?.id || modelId, data.activeProvider as ProviderId),
         maxInputTokens: model?.limits?.maxInputTokens,
         tokenSummary: formatTokenLimitSummary(model?.limits?.maxInputTokens)
@@ -43,5 +47,5 @@ export function useProviderSummary(refreshKey: unknown) {
     void loadProviderSummary();
   }, [loadProviderSummary, refreshKey]);
 
-  return { activeProviderInfo, error, isAnalyticsEnabled, loadProviderSummary, setIsAnalyticsEnabled };
+  return { activeProviderInfo, error, isAnalyticsEnabled, loadProviderSummary, setActiveProviderInfo, setIsAnalyticsEnabled };
 }

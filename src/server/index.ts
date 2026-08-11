@@ -23,6 +23,7 @@ import { cancelProcessJob, getProcessJob, getProcessJobByClientRequestId, retryP
 import { cancelDiagramJob, getDiagramJob, getDiagramJobByClientRequestId, retryDiagramJob, startDiagramJob } from "./processing/diagramJobService";
 import { AppError, type LocalSettings, type ProviderId } from "./types";
 import { getApiKey, getRootDir, readLocalSettings, reloadEnvironment, writeLocalSettings } from "./config/configService";
+import { activateFavoriteModel, resolveFavoriteModels, saveFavoriteModels } from "./config/favoriteModelService";
 import {
   createAnalyticsDashboard,
   listAnalyticsDataset,
@@ -32,6 +33,8 @@ import {
 import { createRateLimiter } from "./rateLimit";
 import {
   assertDashboardPayload,
+  parseActiveModelInput,
+  parseFavoriteModels,
   parseFilename,
   parseId,
   parseProcessInput,
@@ -81,6 +84,7 @@ app.get("/api/providers", async (_req, res) => {
     })),
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
+    favoriteModels: settings.favoriteModels || [],
     minimumModelContextTokens: settings.minimumModelContextTokens ?? 0,
     outputRootDir: settings.outputRootDir,
     analyticsEnabled: settings.analyticsEnabled
@@ -94,6 +98,18 @@ app.get("/api/models", async (req, res) => {
   }
 
   res.json({ provider, models: await listModels(provider) });
+});
+
+app.get("/api/favorite-models", async (_req, res) => {
+  res.json({ favorites: await resolveFavoriteModels() });
+});
+
+app.put("/api/settings/favorites", async (req, res) => {
+  res.json({ favoriteModels: await saveFavoriteModels(parseFavoriteModels(req.body?.favoriteModels)) });
+});
+
+app.put("/api/settings/active-model", async (req, res) => {
+  res.json(await activateFavoriteModel(parseActiveModelInput(req.body)));
 });
 
 app.get("/api/prompts", async (_req, res) => {
@@ -160,6 +176,7 @@ app.post("/api/settings", async (req, res) => {
   const saved = await writeLocalSettings({
     activeProvider: body.activeProvider,
     selectedModels: body.selectedModels,
+    favoriteModels: body.favoriteModels,
     minimumModelContextTokens: body.minimumModelContextTokens,
     outputRootDir,
     analyticsEnabled: body.analyticsEnabled
@@ -181,6 +198,7 @@ app.post("/api/restart", async (_req, res) => {
     })),
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
+    favoriteModels: settings.favoriteModels || [],
     minimumModelContextTokens: settings.minimumModelContextTokens ?? 0,
     outputRootDir: settings.outputRootDir,
     analyticsEnabled: settings.analyticsEnabled

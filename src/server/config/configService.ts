@@ -3,7 +3,7 @@ import fsSync from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
 import { MODEL_CATALOG } from "./modelCatalog";
-import { AppError, type LocalSettings, type ProviderId } from "../types";
+import { AppError, type FavoriteModel, type LocalSettings, type ProviderId } from "../types";
 import { atomicWriteJson, readJsonFile } from "../storage/safeStorage";
 
 dotenv.config();
@@ -25,6 +25,26 @@ function normalizeOutputRootDir(value: unknown) {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed ? path.resolve(trimmed) : undefined;
+}
+
+function normalizeFavoriteModels(value: unknown): FavoriteModel[] {
+  if (!Array.isArray(value)) return [];
+
+  const seen = new Set<string>();
+  const favorites: FavoriteModel[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const candidate = item as Partial<FavoriteModel>;
+    if (!candidate.provider || !isProvider(candidate.provider) || typeof candidate.modelId !== "string") continue;
+    const modelId = candidate.modelId.trim();
+    if (!modelId || modelId.length > 160) continue;
+    const key = `${candidate.provider}:${modelId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    favorites.push({ provider: candidate.provider, modelId });
+    if (favorites.length === 10) break;
+  }
+  return favorites;
 }
 
 export function getRootDir() {
@@ -82,6 +102,7 @@ function defaultLocalSettings(activeProvider = getConfiguredProvider()): LocalSe
       google: MODEL_CATALOG.google[0]?.id,
       nanogpt: MODEL_CATALOG.nanogpt[0]?.id
     },
+    favoriteModels: [],
     minimumModelContextTokens: 0,
     analyticsEnabled: false
   };
@@ -97,6 +118,7 @@ export function normalizeLocalSettings(
   return {
     activeProvider: parsed.activeProvider && isProvider(parsed.activeProvider) ? parsed.activeProvider : activeProvider,
     selectedModels,
+    favoriteModels: normalizeFavoriteModels(parsed.favoriteModels),
     minimumModelContextTokens: parsed.minimumModelContextTokens ?? defaults.minimumModelContextTokens,
     outputRootDir: normalizeOutputRootDir(parsed.outputRootDir),
     analyticsEnabled: parsed.analyticsEnabled ?? defaults.analyticsEnabled
@@ -150,6 +172,7 @@ export async function writeLocalSettings(settings: LocalSettings) {
   const safeSettings: LocalSettings = {
     activeProvider: settings.activeProvider,
     selectedModels: settings.selectedModels,
+    favoriteModels: normalizeFavoriteModels(settings.favoriteModels),
     minimumModelContextTokens: settings.minimumModelContextTokens ?? 0,
     outputRootDir: normalizeOutputRootDir(settings.outputRootDir),
     analyticsEnabled: settings.analyticsEnabled ?? false

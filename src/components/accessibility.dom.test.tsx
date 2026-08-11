@@ -3,6 +3,8 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import { HistoryFilterCombobox } from "./history/HistoryFilterCombobox";
 import { TruncatedPromptName, TruncatedVideoTitle } from "./history/HistoryTextBadges";
+import { FavoriteModelSwitcher } from "./FavoriteModelSwitcher";
+import { ModelCombobox } from "./ModelCombobox";
 import { Tabs } from "./ui";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
@@ -22,6 +24,10 @@ Object.defineProperty(globalThis, "ResizeObserver", {
     observe() {}
     disconnect() {}
   }
+});
+Object.defineProperty(dom.window.Element.prototype, "scrollIntoView", {
+  configurable: true,
+  value: () => undefined
 });
 
 const { render, cleanup, fireEvent, screen } = await import("@testing-library/react");
@@ -99,4 +105,79 @@ test("truncated history labels expose the full text after a short hover delay", 
   fireEvent.mouseEnter(promptLabel);
   await new Promise((resolve) => setTimeout(resolve, 700));
   assert.equal(screen.queryByRole("tooltip"), null);
+});
+
+test("model favorites use independent accessible controls", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  let toggled = "";
+  const view = render(
+    <ModelCombobox
+      models={[{ id: "gpt-4.1-mini", label: "GPT-4.1 Mini", contextTokens: 128000 }]}
+      value="gpt-4.1-mini"
+      provider="openai"
+      favoriteModels={[]}
+      onChange={() => undefined}
+      onToggleFavorite={(modelId) => { toggled = modelId; }}
+    />
+  );
+
+  await user.click(screen.getByRole("button", { name: "Seleccionar modelo" }));
+  const favorite = screen.getByRole("button", { name: "Añadir gpt-4.1-mini a favoritos" });
+  assert.equal(favorite.getAttribute("aria-pressed"), "false");
+  await user.click(favorite);
+  assert.equal(toggled, "gpt-4.1-mini");
+
+  const results = await axe.run(view.container, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa"] } });
+  assert.deepEqual(results.violations.filter((violation) => ["serious", "critical"].includes(violation.impact || "")), []);
+});
+
+test("favorite switcher groups models and applies a quick selection", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  const originalFetch = globalThis.fetch;
+  let changedProvider = "";
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === "/api/favorite-models") {
+      return new Response(JSON.stringify({
+        favorites: [{
+          provider: "google",
+          modelId: "gemini-2.0-flash",
+          providerName: "Google Gemini",
+          modelLabel: "Gemini 2.0 Flash",
+          configured: true,
+          available: true,
+          meetsMinimumContext: true,
+          maxInputTokens: 1_000_000
+        }]
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    assert.equal(url, "/api/settings/active-model");
+    assert.equal(init?.method, "PUT");
+    return new Response(JSON.stringify({ activeProvider: "google", selectedModels: { google: "gemini-2.0-flash" } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+
+  try {
+    render(
+      <FavoriteModelSwitcher
+        activeProviderInfo={{
+          providerId: "openai",
+          providerName: "OpenAI",
+          modelId: "gpt-4.1-mini",
+          modelLabel: "gpt-4.1-mini",
+          tokenSummary: "[128k tok]"
+        }}
+        onOpenSettings={() => undefined}
+        onModelChanged={(model) => { changedProvider = model.provider; }}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: "Cambiar modelo. Actual: OpenAI, gpt-4.1-mini" }));
+    const option = await screen.findByRole("button", { name: /Gemini 2\.0 Flash/ });
+    await user.click(option);
+    assert.equal(changedProvider, "google");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

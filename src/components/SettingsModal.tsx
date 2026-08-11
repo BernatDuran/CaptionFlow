@@ -64,12 +64,15 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged }: 
                     activeProvider={settingsModal.activeProvider}
                     contextOptions={settingsModal.contextOptions}
                     filteredModels={settingsModal.filteredModels}
+                    favoriteNotice={settingsModal.favoriteNotice}
+                    isSavingFavorite={settingsModal.isSavingFavorite}
                     isLoadingModels={settingsModal.isLoadingModels}
                     providers={settingsModal.providers}
                     settings={settingsModal.settings}
                     onActiveProviderChange={settingsModal.setActiveProvider}
                     onMinimumContextChange={(minimumModelContextTokens) => settingsModal.updateSettings({ minimumModelContextTokens })}
                     onSelectedModelChange={settingsModal.setSelectedModel}
+                    onToggleFavorite={(model) => void settingsModal.toggleFavoriteModel(model)}
                   />
                 )}
               </div>

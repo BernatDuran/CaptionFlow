@@ -128,7 +128,7 @@ npm run dev
 Este comando arranca:
 
 - API Express en `http://127.0.0.1:8787`.
-- Cliente Vite en `http://localhost:5174`.
+- Cliente Vite en `http://127.0.0.1:5174`.
 
 La configuracion de Vite proxy redirige `/api` hacia el backend local.
 

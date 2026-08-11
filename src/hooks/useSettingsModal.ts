@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { apiFetch } from "../api/client";
-import type { Provider, ProviderId, ProvidersResponse, Settings } from "../api/types";
+import type { FavoriteModel, Provider, ProviderId, ProvidersResponse, Settings } from "../api/types";
 import type { ModelOption } from "../components/ModelCombobox";
 import { CONTEXT_PRESETS, formatPreset, type SettingsTab } from "../components/settings/constants";
 
@@ -24,6 +24,8 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
   const [isLoadingSettings, setIsLoadingSettings] = useState(true);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [isRestarting, setIsRestarting] = useState(false);
+  const [isSavingFavorite, setIsSavingFavorite] = useState(false);
+  const [favoriteNotice, setFavoriteNotice] = useState("");
   const [isAnalyticsConfirmOpen, setIsAnalyticsConfirmOpen] = useState(false);
 
   function applyProvidersResponse(data: ProvidersResponse) {
@@ -31,6 +33,7 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
     setSettings({
       activeProvider: data.activeProvider,
       selectedModels: data.selectedModels,
+      favoriteModels: data.favoriteModels || [],
       minimumModelContextTokens: data.minimumModelContextTokens ?? 0,
       outputRootDir: data.outputRootDir ?? "",
       analyticsEnabled: data.analyticsEnabled ?? false
@@ -171,6 +174,39 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
     );
   }
 
+  async function toggleFavoriteModel(modelId: string) {
+    if (!settings || isSavingFavorite) return;
+    const favorite = { provider: settings.activeProvider, modelId };
+    const currentFavorites = settings.favoriteModels || [];
+    const exists = currentFavorites.some(
+      (item) => item.provider === favorite.provider && item.modelId === favorite.modelId
+    );
+    if (!exists && currentFavorites.length >= 10) {
+      setFavoriteNotice("Puedes guardar hasta 10 modelos favoritos. Quita uno para añadir otro.");
+      return;
+    }
+
+    const nextFavorites = exists
+      ? currentFavorites.filter((item) => item.provider !== favorite.provider || item.modelId !== favorite.modelId)
+      : [...currentFavorites, favorite];
+    setFavoriteNotice("");
+    setIsSavingFavorite(true);
+    setSettings((current) => current ? { ...current, favoriteModels: nextFavorites } : current);
+
+    try {
+      const data = await apiFetch<{ favoriteModels: FavoriteModel[] }>("/api/settings/favorites", {
+        method: "PUT",
+        json: { favoriteModels: nextFavorites }
+      });
+      setSettings((current) => current ? { ...current, favoriteModels: data.favoriteModels } : current);
+    } catch (err) {
+      setSettings((current) => current ? { ...current, favoriteModels: currentFavorites } : current);
+      setFavoriteNotice(err instanceof Error ? err.message : "No se pudo actualizar el favorito.");
+    } finally {
+      setIsSavingFavorite(false);
+    }
+  }
+
   async function saveSettings(nextSettings: Settings) {
     setError("");
     setSaved(false);
@@ -237,6 +273,7 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
     confirmAnalyticsEnabled,
     contextOptions,
     error,
+    favoriteNotice,
     filteredModels,
     handleAnalyticsToggle,
     handleRestart,
@@ -245,6 +282,7 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
     isLoadingModels: isLoadingModels || !hasModelsForActiveProvider,
     isLoadingSettings,
     isRestarting,
+    isSavingFavorite,
     providers,
     restarted,
     saved,
@@ -253,6 +291,7 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
     setIsAnalyticsConfirmOpen,
     setSelectedModel,
     settings,
+    toggleFavoriteModel,
     updateSettings
   };
 }

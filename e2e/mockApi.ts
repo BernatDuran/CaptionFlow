@@ -1,5 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 import type { AnalyticsDashboardConfig } from "../src/shared/analytics";
+import type { Settings } from "../src/api/types";
 
 export type MockApiState = {
   processMode?: "complete" | "running" | "interrupted" | "unknownLimits";
@@ -73,13 +74,17 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
     ...input
   };
   let dashboards: AnalyticsDashboardConfig[] = [];
-  let settings = {
-    activeProvider: "openai" as const,
+  let settings: Settings = {
+    activeProvider: "openai",
     selectedModels: {
       openai: "gpt-4.1-mini",
       google: "gemini-2.0-flash",
       nanogpt: "qwen/qwen3.5-397b-a17b"
     },
+    favoriteModels: [
+      { provider: "openai", modelId: "gpt-4.1-mini" },
+      { provider: "google", modelId: "gemini-2.0-flash" }
+    ],
     minimumModelContextTokens: 4000,
     analyticsEnabled: true
   };
@@ -113,9 +118,39 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
       const provider = url.searchParams.get("provider") as keyof typeof modelsByProvider;
       return json(route, { models: modelsByProvider[provider] || [] });
     }
+    if (pathname === "/api/favorite-models") {
+      const favorites = (settings.favoriteModels || []).map((favorite) => {
+        const provider = providers.find((item) => item.id === favorite.provider);
+        const model = modelsByProvider[favorite.provider].find((item) => item.id === favorite.modelId);
+        return {
+          ...favorite,
+          providerName: provider?.name || favorite.provider,
+          modelLabel: model?.label || favorite.modelId,
+          configured: Boolean(provider?.configured),
+          available: Boolean(model),
+          meetsMinimumContext: !model?.limits.maxInputTokens || model.limits.maxInputTokens >= (settings.minimumModelContextTokens || 0),
+          maxInputTokens: model?.limits.maxInputTokens ?? null
+        };
+      });
+      return json(route, { favorites });
+    }
+    if (pathname === "/api/settings/favorites" && method === "PUT") {
+      const body = JSON.parse(request.postData() || "{}") as Pick<Settings, "favoriteModels">;
+      settings = { ...settings, favoriteModels: body.favoriteModels || [] };
+      return json(route, { favoriteModels: settings.favoriteModels });
+    }
+    if (pathname === "/api/settings/active-model" && method === "PUT") {
+      const body = JSON.parse(request.postData() || "{}") as { provider: Settings["activeProvider"]; modelId: string };
+      settings = {
+        ...settings,
+        activeProvider: body.provider,
+        selectedModels: { ...settings.selectedModels, [body.provider]: body.modelId }
+      };
+      return json(route, settings);
+    }
     if (pathname === "/api/settings") {
       if (method === "POST") {
-        settings = JSON.parse(request.postData() || "{}") as typeof settings;
+        settings = JSON.parse(request.postData() || "{}") as Settings;
       }
       return json(route, settings);
     }

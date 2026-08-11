@@ -51,8 +51,30 @@ test("actualiza el catálogo de modelos al cambiar de proveedor", async ({ page 
   await page.getByLabel("Proveedor de IA").selectOption("nanogpt");
   await expect(page.locator(".model-combobox-trigger")).toContainText("qwen3.5-397b-a17b");
   await page.getByRole("button", { name: "Seleccionar modelo" }).click();
-  await expect(page.getByRole("option", { name: /qwen3\.5-397b-a17b/i })).toBeVisible();
-  await expect(page.getByRole("option", { name: /gpt-4\.1 mini/i })).toHaveCount(0);
+  await expect(page.locator(".model-option-select", { hasText: "qwen3.5-397b-a17b" })).toBeVisible();
+  await expect(page.locator(".model-option-select", { hasText: "gpt-4.1-mini" })).toHaveCount(0);
+});
+
+test("cambia de proveedor y modelo desde los favoritos", async ({ page }) => {
+  await installMockApi(page);
+  await page.goto("/");
+
+  await page.getByRole("button", { name: /Cambiar modelo\. Actual:/ }).click();
+  const favorites = page.getByRole("dialog", { name: "Modelos favoritos" });
+  await expect(favorites.getByText("Google Gemini", { exact: true })).toBeVisible();
+  await favorites.getByRole("button", { name: /Gemini 2\.0 Flash/ }).click();
+
+  await expect(page.getByRole("button", { name: /Actual: Google Gemini/ })).toBeVisible();
+});
+
+test("guarda las estrellas de favoritos inmediatamente", async ({ page }) => {
+  await installMockApi(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Abrir configuracion" }).click();
+  await page.getByLabel("Proveedor de IA").selectOption("nanogpt");
+  await page.getByRole("button", { name: "Seleccionar modelo" }).click();
+  await page.getByRole("button", { name: /Añadir qwen3\.5-397b-a17b a favoritos/ }).click();
+  await expect(page.getByText("3/10 favoritos", { exact: true })).toBeVisible();
 });
 
 test("recupera un trabajo interrumpido y permite reintentarlo", async ({ page }) => {

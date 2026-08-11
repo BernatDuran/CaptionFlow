@@ -72,9 +72,12 @@ type ModelsSettingsTabProps = {
   isLoadingModels: boolean;
   providers: Provider[];
   settings: Settings;
+  favoriteNotice: string;
+  isSavingFavorite: boolean;
   onActiveProviderChange: (provider: ProviderId) => void;
   onMinimumContextChange: (value: number) => void;
   onSelectedModelChange: (model: string) => void;
+  onToggleFavorite: (model: string) => void;
 };
 
 export function ModelsSettingsTab({
@@ -84,9 +87,12 @@ export function ModelsSettingsTab({
   isLoadingModels,
   providers,
   settings,
+  favoriteNotice,
+  isSavingFavorite,
   onActiveProviderChange,
   onMinimumContextChange,
-  onSelectedModelChange
+  onSelectedModelChange,
+  onToggleFavorite
 }: ModelsSettingsTabProps) {
   return (
     <>
@@ -103,7 +109,10 @@ export function ModelsSettingsTab({
 
       <div className="model-selection-grid">
         <label className="field">
-          <span>Modelo</span>
+          <span className="model-field-label">
+            Modelo
+            <em>{settings.favoriteModels?.length || 0}/10 favoritos</em>
+          </span>
           {isLoadingModels ? (
             <div className="settings-model-loading">Cargando modelos...</div>
           ) : (
@@ -113,8 +122,12 @@ export function ModelsSettingsTab({
               value={settings.selectedModels[settings.activeProvider] || ""}
               provider={settings.activeProvider}
               onChange={onSelectedModelChange}
+              favoriteModels={settings.favoriteModels}
+              onToggleFavorite={onToggleFavorite}
+              isSavingFavorite={isSavingFavorite}
             />
           )}
+          {favoriteNotice ? <div className="model-favorite-notice" role="status">{favoriteNotice}</div> : null}
         </label>
 
         <label className="minimum-context-filter-field">

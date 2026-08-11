@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
-import type { ModelOption, ProviderId } from "../api/types";
+import { Check, ChevronDown, Search, Star } from "lucide-react";
+import type { FavoriteModel, ModelOption, ProviderId } from "../api/types";
 import { formatModelDisplayId } from "../utils/formatters";
 
 export type { ModelOption, ProviderId };
@@ -10,6 +10,9 @@ type ModelComboboxProps = {
   value: string;
   provider: ProviderId;
   onChange: (value: string) => void;
+  favoriteModels?: FavoriteModel[];
+  onToggleFavorite?: (modelId: string) => void;
+  isSavingFavorite?: boolean;
   disabled?: boolean;
 };
 
@@ -24,7 +27,16 @@ function getModelDetail(model: ModelOption, provider: ProviderId) {
   return model.id;
 }
 
-export function ModelCombobox({ models, value, provider, onChange, disabled }: ModelComboboxProps) {
+export function ModelCombobox({
+  models,
+  value,
+  provider,
+  onChange,
+  favoriteModels = [],
+  onToggleFavorite,
+  isSavingFavorite,
+  disabled
+}: ModelComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [showEmptyNotice, setShowEmptyNotice] = useState(false);
@@ -39,7 +51,7 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const choices = [...(rootRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') || [])];
+    const choices = [...(rootRef.current?.querySelectorAll<HTMLButtonElement>(".model-option-select") || [])];
     if (!choices.length) return;
     event.preventDefault();
     const current = choices.indexOf(document.activeElement as HTMLButtonElement);
@@ -73,7 +85,7 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
   useEffect(() => {
     if (isOpen) {
       requestAnimationFrame(() => {
-        const selectedEl = rootRef.current?.querySelector('[aria-selected="true"]');
+        const selectedEl = rootRef.current?.querySelector('[aria-current="true"]');
         if (selectedEl) {
           selectedEl.scrollIntoView({ block: "center" });
         }
@@ -107,14 +119,14 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
         type="button"
         disabled={disabled}
         aria-label="Seleccionar modelo"
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls={listboxId}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" && models.length > 0) {
             event.preventDefault();
             setIsOpen(true);
-            requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>('[role="option"]')?.focus());
+            requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>(".model-option-select")?.focus());
           }
           if (event.key === "Escape") setIsOpen(false);
         }}
@@ -141,7 +153,7 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
       ) : null}
 
       {isOpen ? (
-        <div id={listboxId} className="model-combobox-popover" role="listbox" aria-label="Modelos disponibles" onKeyDown={handleListKeyDown}>
+        <div id={listboxId} className="model-combobox-popover" role="dialog" aria-label="Modelos disponibles" onKeyDown={handleListKeyDown}>
           <label className="model-search">
             <Search size={16} />
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar modelo..." autoFocus />
@@ -150,31 +162,51 @@ export function ModelCombobox({ models, value, provider, onChange, disabled }: M
             {filteredModels.length === 0 ? (
               <div className="model-empty">Sin resultados</div>
             ) : (
-              filteredModels.map((model) => (
-                <button
-                  key={model.id}
-                  type="button"
-                  role="option"
-                  aria-selected={model.id === value}
-                  tabIndex={model.id === value ? 0 : -1}
-                  onClick={() => {
-                    onChange(model.id);
-                    setIsOpen(false);
-                    setQuery("");
-                  }}
-                >
-                  <span className="model-option-label">
-                    <span>{formatModelDisplayId(model.id, provider)}</span>
-                    {getModelDetail(model, provider) ? <small>{getModelDetail(model, provider)}</small> : null}
-                  </span>
-                  {getModelContextTokens(model) ? (
-                    <span className={`model-option-token-chip${model.id === value ? " selected" : ""}`}>
-                      {Intl.NumberFormat("en-US", { notation: "compact", compactDisplay: "short" }).format(getModelContextTokens(model) || 0)}
-                    </span>
-                  ) : null}
-                  {model.id === value ? <Check size={16} /> : null}
-                </button>
-              ))
+              filteredModels.map((model) => {
+                const modelLabel = formatModelDisplayId(model.id, provider);
+                const isFavorite = favoriteModels.some(
+                  (favorite) => favorite.provider === provider && favorite.modelId === model.id
+                );
+                return (
+                  <div className="model-option-row" key={model.id}>
+                    <button
+                      className="model-option-select"
+                      type="button"
+                      aria-current={model.id === value ? "true" : undefined}
+                      tabIndex={model.id === value ? 0 : -1}
+                      onClick={() => {
+                        onChange(model.id);
+                        setIsOpen(false);
+                        setQuery("");
+                      }}
+                    >
+                      <span className="model-option-label">
+                        <span>{modelLabel}</span>
+                        {getModelDetail(model, provider) ? <small>{getModelDetail(model, provider)}</small> : null}
+                      </span>
+                      {getModelContextTokens(model) ? (
+                        <span className={`model-option-token-chip${model.id === value ? " selected" : ""}`}>
+                          {Intl.NumberFormat("en-US", { notation: "compact", compactDisplay: "short" }).format(getModelContextTokens(model) || 0)}
+                        </span>
+                      ) : null}
+                      {model.id === value ? <Check className="model-option-check" size={16} aria-hidden="true" /> : null}
+                    </button>
+                    {onToggleFavorite ? (
+                      <button
+                        className={`model-favorite-button${isFavorite ? " is-favorite" : ""}`}
+                        type="button"
+                        aria-label={`${isFavorite ? "Quitar" : "Añadir"} ${modelLabel} ${isFavorite ? "de" : "a"} favoritos`}
+                        aria-pressed={isFavorite}
+                        title={isFavorite ? "Quitar de favoritos" : "Añadir a favoritos"}
+                        disabled={isSavingFavorite}
+                        onClick={() => onToggleFavorite(model.id)}
+                      >
+                        <Star size={15} fill={isFavorite ? "currentColor" : "none"} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

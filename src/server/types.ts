@@ -33,9 +33,15 @@ export type ModelDefinition = {
   };
 };
 
+export type FavoriteModel = {
+  provider: ProviderId;
+  modelId: string;
+};
+
 export type LocalSettings = {
   activeProvider: ProviderId;
   selectedModels: Partial<Record<ProviderId, string>>;
+  favoriteModels?: FavoriteModel[];
   minimumModelContextTokens?: number;
   outputRootDir?: string;
   analyticsEnabled?: boolean;

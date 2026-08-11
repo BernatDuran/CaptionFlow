@@ -144,6 +144,25 @@
     text-overflow: clip;
   }
 
+  .favorite-model-switcher {
+    position: static;
+  }
+
+  .field .provider-summary {
+    height: auto;
+    min-height: 24px;
+  }
+
+  .favorite-model-popover {
+    position: fixed;
+    left: 18px;
+    right: 18px;
+    top: auto;
+    bottom: 18px;
+    width: auto;
+    max-height: min(520px, calc(100vh - 36px));
+  }
+
   .modal-backdrop {
     padding: var(--space-3);
   }

@@ -15,6 +15,20 @@ export type ModelOption = {
   limits?: { maxInputTokens: number | null };
 };
 
+export type FavoriteModel = {
+  provider: ProviderId;
+  modelId: string;
+};
+
+export type FavoriteModelOption = FavoriteModel & {
+  providerName: string;
+  modelLabel: string;
+  configured: boolean;
+  available: boolean;
+  meetsMinimumContext: boolean;
+  maxInputTokens?: number | null;
+};
+
 export type PromptSummary = {
   id: string;
   name: string;
@@ -152,6 +166,7 @@ export type HistoryPageResponse = {
 export type Settings = {
   activeProvider: ProviderId;
   selectedModels: Partial<Record<ProviderId, string>>;
+  favoriteModels?: FavoriteModel[];
   minimumModelContextTokens?: number;
   outputRootDir?: string;
   analyticsEnabled?: boolean;
@@ -161,9 +176,14 @@ export type ProvidersResponse = {
   providers: Provider[];
   activeProvider: ProviderId;
   selectedModels: Settings["selectedModels"];
+  favoriteModels?: FavoriteModel[];
   minimumModelContextTokens?: number;
   outputRootDir?: string;
   analyticsEnabled?: boolean;
+};
+
+export type FavoriteModelsResponse = {
+  favorites: FavoriteModelOption[];
 };
 
 export type TextModalConfig = {

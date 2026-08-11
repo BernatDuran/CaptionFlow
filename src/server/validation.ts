@@ -1,4 +1,6 @@
-import { AppError, type LocalSettings, type PromptDefinition, type ProviderId } from "./types";
+import { AppError, type FavoriteModel, type LocalSettings, type PromptDefinition, type ProviderId } from "./types";
+
+export const MAX_FAVORITE_MODELS = 10;
 
 function invalid(message: string): never {
   throw new AppError("VALIDATION_ERROR", message, 400);
@@ -40,6 +42,33 @@ function provider(value: unknown): ProviderId {
   return value;
 }
 
+export function parseFavoriteModels(value: unknown): FavoriteModel[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) invalid("La lista de modelos favoritos no es valida.");
+  if (value.length > MAX_FAVORITE_MODELS) invalid(`Puedes guardar hasta ${MAX_FAVORITE_MODELS} modelos favoritos.`);
+
+  const seen = new Set<string>();
+  return value.map((item, index) => {
+    const favorite = object(item, `favorito ${index + 1}`);
+    const parsed = {
+      provider: provider(favorite.provider),
+      modelId: string(favorite.modelId, "el modelo favorito", { max: 160, required: true }) as string
+    };
+    const key = `${parsed.provider}:${parsed.modelId}`;
+    if (seen.has(key)) invalid("La lista de modelos favoritos contiene duplicados.");
+    seen.add(key);
+    return parsed;
+  });
+}
+
+export function parseActiveModelInput(value: unknown): FavoriteModel {
+  const body = object(value);
+  return {
+    provider: provider(body.provider),
+    modelId: string(body.modelId, "el modelo", { max: 160, required: true }) as string
+  };
+}
+
 export function parseProcessInput(value: unknown) {
   const body = object(value);
   const clientRequestId = string(body.clientRequestId, "el identificador de solicitud", { max: 120 });
@@ -79,6 +108,7 @@ export function parseSettingsInput(value: unknown): LocalSettings {
   return {
     activeProvider,
     selectedModels,
+    favoriteModels: parseFavoriteModels(body.favoriteModels),
     minimumModelContextTokens: number(body.minimumModelContextTokens, "El contexto minimo", 0, 10_000_000),
     outputRootDir: string(body.outputRootDir, "la ruta de almacenamiento", { max: 2048 }),
     analyticsEnabled: boolean(body.analyticsEnabled, "analyticsEnabled")

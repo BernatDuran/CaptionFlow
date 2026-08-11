@@ -27,3 +27,16 @@ test("preserves analytics setting while normalizing local settings", () => {
   assert.equal(normalized.selectedModels.nanogpt, "model-a");
   assert.equal(normalized.analyticsEnabled, true);
 });
+
+test("normalizes favorite models without duplicates and keeps the first ten", () => {
+  const normalized = normalizeLocalSettings({
+    favoriteModels: [
+      { provider: "openai", modelId: "model-a" },
+      { provider: "openai", modelId: "model-a" },
+      ...Array.from({ length: 12 }, (_, index) => ({ provider: "google" as const, modelId: `model-${index}` }))
+    ]
+  }, settings(), "openai");
+
+  assert.equal(normalized.favoriteModels?.length, 10);
+  assert.deepEqual(normalized.favoriteModels?.[0], { provider: "openai", modelId: "model-a" });
+});

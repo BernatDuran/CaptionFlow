@@ -112,6 +112,26 @@
   min-width: 0;
 }
 
+.model-field-label {
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.field .model-field-label em {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.model-favorite-notice {
+  margin-top: 2px;
+  color: var(--color-warning);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
 .minimum-context-filter-field {
   min-width: 0;
   display: grid;
@@ -353,7 +373,22 @@
   overscroll-behavior: contain;
 }
 
-.model-options button {
+.model-option-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+
+.model-option-row:hover,
+.model-option-row:focus-within,
+.model-option-row:has(.model-option-select[aria-current="true"]) {
+  background: var(--color-surface-muted);
+}
+
+.model-options .model-option-select {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   min-height: 32px;
   display: flex;
@@ -369,17 +404,49 @@
   text-align: left;
 }
 
-.model-options button:hover,
-.model-options button[aria-selected="true"] {
-  background: var(--color-surface-muted);
+.model-options .model-option-select:hover,
+.model-options .model-option-select:focus-visible {
+  background: transparent;
 }
 
-.model-options button span {
+.model-options .model-option-select span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 13px;
+}
+
+.model-option-check {
+  flex: 0 0 auto;
+  color: var(--color-primary-strong);
+}
+
+.model-options .model-favorite-button {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  color: var(--color-text-muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.model-options .model-favorite-button:hover,
+.model-options .model-favorite-button:focus-visible,
+.model-options .model-favorite-button.is-favorite {
+  color: var(--color-primary-strong);
+  background: var(--color-primary-subtle-hover);
+}
+
+.model-options .model-favorite-button:disabled {
+  cursor: wait;
+  opacity: 0.55;
 }
 
 .model-option-label {

@@ -5,6 +5,7 @@ import type { ProcessResult } from "./api/types";
 import { ProcessingStatus } from "./components/ProcessingStatus";
 import { PromptSelector } from "./components/PromptSelector";
 import { HistoryPanel } from "./components/HistoryPanel";
+import { FavoriteModelSwitcher } from "./components/FavoriteModelSwitcher";
 import { Button, IconButton } from "./components/ui";
 import { ExistingDiagramConfirmDialog, ProcessConfirmationDialog } from "./components/AppDialogs";
 import { AppErrorSummary } from "./components/AppErrorSummary";
@@ -18,6 +19,7 @@ import { usePrompts } from "./hooks/usePrompts";
 import { useProviderSummary } from "./hooks/useProviderSummary";
 import { useTextDocumentModal } from "./hooks/useTextDocumentModal";
 import { useTheme } from "./hooks/useTheme";
+import { formatModelDisplayId, formatTokenLimitSummary } from "./utils/formatters";
 
 const AnalyticsDashboard = lazy(() =>
   import("./components/AnalyticsDashboard").then((module) => ({ default: module.AnalyticsDashboard }))
@@ -48,6 +50,7 @@ export function App() {
     error: providerError,
     isAnalyticsEnabled,
     loadProviderSummary,
+    setActiveProviderInfo,
     setIsAnalyticsEnabled
   } = useProviderSummary(isSettingsOpen);
   const customPrompt = useCustomPrompt(prompts, selectedPrompt);
@@ -167,9 +170,10 @@ export function App() {
           </div>
 
           <form className="process-panel" onSubmit={handleSubmit}>
-            <label className="field">
-              <span>URL de YouTube</span>
+            <div className="field youtube-url-field">
+              <label htmlFor="youtube-url">URL de YouTube</label>
               <input
+                id="youtube-url"
                 ref={youtubeInputRef}
                 type="url"
                 value={youtubeUrl}
@@ -178,14 +182,23 @@ export function App() {
                 disabled={isProcessing}
               />
               {activeProviderInfo ? (
-                <small className="provider-summary">
-                  <span>
-                    {activeProviderInfo.providerName} · {activeProviderInfo.modelLabel}
-                  </span>
-                  <span>{activeProviderInfo.tokenSummary}</span>
-                </small>
+                <FavoriteModelSwitcher
+                  activeProviderInfo={activeProviderInfo}
+                  disabled={isProcessing}
+                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  onModelChanged={(model) => {
+                    setActiveProviderInfo({
+                      providerId: model.provider,
+                      providerName: model.providerName,
+                      modelId: model.modelId,
+                      modelLabel: formatModelDisplayId(model.modelId, model.provider),
+                      maxInputTokens: model.maxInputTokens,
+                      tokenSummary: formatTokenLimitSummary(model.maxInputTokens)
+                    });
+                  }}
+                />
               ) : null}
-            </label>
+            </div>
 
             <PromptSelector
               prompts={prompts}
