@@ -4,6 +4,7 @@ import type { BulkDownloadDocument, BulkDownloadLibraryResponse, BulkDownloadReq
 import { listResultHistory, readResultFile, readResultMetadata, readTranscriptTextForResult } from "../files/fileService";
 import { listPrompts } from "../prompts/promptService";
 import { AppError, type HistoryItem, type PromptDefinition, type ResultMetadata } from "../types";
+import { createMetadataWorkbookBuffer, type MetadataWorkbookData } from "./metadataWorkbookService";
 import { createZipBuffer, type ZipEntryInput } from "./zipService";
 
 type DownloadRecord = {
@@ -191,6 +192,78 @@ function archiveTimestamp(date: Date) {
   return `${part(date.getFullYear() % 100)}${part(date.getMonth() + 1)}${part(date.getDate())}_${part(date.getHours())}${part(date.getMinutes())}${part(date.getSeconds())}`;
 }
 
+function firstDefined<T>(values: Array<T | undefined | null>) {
+  return values.find((value): value is T => value !== undefined && value !== null && value !== "");
+}
+
+function finiteNumber(value: unknown) {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function documentUsage(metadata: Partial<ResultMetadata>) {
+  const documentRuns = (metadata.aiRuns || []).filter((run) => run.scope === "document");
+  if (!documentRuns.length) return {};
+  const sumAvailable = (key: "inputTokens" | "outputTokens") => {
+    const values = documentRuns.map((run) => run[key]).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    return values.length ? values.reduce((total, value) => total + value, 0) : undefined;
+  };
+  return {
+    inputTokens: sumAvailable("inputTokens"),
+    outputTokens: sumAvailable("outputTokens"),
+    durationMs: documentRuns.reduce((total, run) => total + (finiteNumber(run.durationMs) || 0), 0)
+  };
+}
+
+export function buildMetadataWorkbookData(
+  selectedVideos: BulkDownloadVideo[],
+  selectedDocumentFilenames: Set<string>,
+  metadataByFilename: Map<string, Partial<ResultMetadata>>
+): MetadataWorkbookData {
+  const videoIdByLibraryId = new Map<string, string>();
+  const videos = selectedVideos.map((video) => {
+    const metadataRecords = video.documents
+      .map((document) => metadataByFilename.get(document.filename))
+      .filter((metadata): metadata is Partial<ResultMetadata> => Boolean(metadata));
+    const videoUrl = firstDefined([video.videoUrl, ...metadataRecords.map((metadata) => metadata.videoUrl)]);
+    const videoId = firstDefined([
+      ...metadataRecords.map((metadata) => metadata.videoId),
+      extractYouTubeId(videoUrl),
+      video.id
+    ]) as string;
+    videoIdByLibraryId.set(video.id, videoId);
+    return {
+      videoKey: videoId,
+      videoId,
+      videoUrl,
+      videoTitle: video.title,
+      durationSeconds: finiteNumber(firstDefined([video.durationSeconds, ...metadataRecords.map((metadata) => metadata.durationSeconds)])),
+      transcriptLanguage: firstDefined([video.transcriptLanguage, ...metadataRecords.map((metadata) => metadata.transcriptLanguage)]),
+      transcriptWords: finiteNumber(firstDefined(metadataRecords.map((metadata) => metadata.transcriptWords))),
+      transcriptCharacters: finiteNumber(firstDefined(metadataRecords.map((metadata) => metadata.transcriptChars)))
+    };
+  });
+
+  const documents = selectedVideos.flatMap((video) => {
+    const videoId = videoIdByLibraryId.get(video.id) as string;
+    return video.documents
+      .filter((document) => selectedDocumentFilenames.has(document.filename))
+      .map((document) => {
+        const metadata = metadataByFilename.get(document.filename) || {};
+        const usage = documentUsage(metadata);
+        return {
+          modelId: document.model,
+          videoId,
+          outputWords: finiteNumber(metadata.outputWords),
+          documentInputTokens: usage.inputTokens,
+          documentOutputTokens: usage.outputTokens,
+          documentDurationMs: usage.durationMs
+        };
+      });
+  });
+
+  return { videos, documents };
+}
+
 function validateRequest(input: BulkDownloadRequest) {
   if (!input || !Array.isArray(input.videoIds) || !Array.isArray(input.documentFilenames)) {
     throw new AppError("VALIDATION_ERROR", "La selección de descarga no es válida.", 400);
@@ -237,6 +310,10 @@ export async function createBulkDownloadArchive(input: BulkDownloadRequest, gene
     { name: "Prompts", directory: true, date: generatedAt }
   ];
   const usedPaths = new Set(entries.map((entry) => `${entry.name}/`.toLocaleLowerCase("en")));
+  const metadataWorkbook = buildMetadataWorkbookData(selectedVideos, selectedDocumentFilenames, data.metadataByFilename);
+  const metadataWorkbookName = `CaptionFlow_metadatos_${archiveTimestamp(generatedAt)}.xlsx`;
+  entries.push({ name: metadataWorkbookName, content: createMetadataWorkbookBuffer(metadataWorkbook, generatedAt), date: generatedAt });
+  usedPaths.add(metadataWorkbookName.toLocaleLowerCase("en"));
 
   for (const video of selectedVideos) {
     const representative = video.documents[0];
