@@ -97,3 +97,48 @@ export async function apiFetch<T>(url: string, options: ApiFetchOptions = {}): P
     signalState.cleanup();
   }
 }
+
+function filenameFromContentDisposition(value: string | null) {
+  if (!value) return undefined;
+  const encoded = value.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      return encoded;
+    }
+  }
+  return value.match(/filename="([^"]+)"/i)?.[1] || value.match(/filename=([^;]+)/i)?.[1]?.trim();
+}
+
+export async function apiDownload(url: string, options: ApiFetchOptions = {}) {
+  const { json, timeoutMs, signal, headers, body, ...init } = options;
+  const mergedHeaders = new Headers(headers);
+  const requestBody = json !== undefined ? JSON.stringify(json) : body;
+  if (json !== undefined && !mergedHeaders.has("Content-Type")) mergedHeaders.set("Content-Type", "application/json");
+  const signalState = createSignal({ signal, timeoutMs });
+
+  try {
+    const response = await fetch(url, {
+      ...init,
+      body: requestBody,
+      headers: mergedHeaders,
+      signal: signalState.signal
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new ApiError(payload?.error?.message || "No se pudo generar la descarga.", {
+        code: payload?.error?.code,
+        status: response.status
+      });
+    }
+    return {
+      blob: await response.blob(),
+      filename: filenameFromContentDisposition(response.headers.get("Content-Disposition"))
+    };
+  } catch (error) {
+    throw normalizeAbortError(error);
+  } finally {
+    signalState.cleanup();
+  }
+}

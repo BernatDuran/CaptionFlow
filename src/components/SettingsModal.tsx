@@ -4,6 +4,7 @@ import type { Settings } from "../api/types";
 import { useSettingsModal } from "../hooks/useSettingsModal";
 import { ModalShell } from "./ModalShell";
 import { PromptsSettings } from "./PromptsSettings";
+import { DownloadsSettings } from "./DownloadsSettings";
 import { IconButton, Tabs } from "./ui";
 import { SETTINGS_TABS } from "./settings/constants";
 import { SettingsDialogs } from "./settings/SettingsDialogs";
@@ -41,6 +42,8 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged }: 
       >
         {settingsModal.activeTab === "prompts" ? (
           <PromptsSettings onPromptsChanged={() => onPromptsChanged?.()} />
+        ) : settingsModal.activeTab === "downloads" ? (
+          <DownloadsSettings />
         ) : (
           <div className="settings-scroll">
             {settingsModal.isLoadingSettings ? (

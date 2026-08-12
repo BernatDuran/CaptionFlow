@@ -44,6 +44,7 @@ import {
 } from "./validation";
 import { listHistoryPage, type HistoryQuery } from "./history/historyService";
 import { logServerError } from "./logger";
+import { createBulkDownloadArchive, listBulkDownloadLibrary } from "./downloads/bulkDownloadService";
 
 export const app = express();
 const port = Number(process.env.PORT || 8787);
@@ -274,6 +275,23 @@ app.get("/api/history", async (_req, res) => {
     sortDirection: sortDirections.has(sortDirection) ? sortDirection as HistoryQuery["sortDirection"] : "desc"
   };
   res.json(await listHistoryPage(query));
+});
+
+app.get("/api/bulk-download/library", async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await listBulkDownloadLibrary());
+});
+
+app.post("/api/bulk-download/archive", async (req, res) => {
+  const archive = await createBulkDownloadArchive(req.body);
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Length", String(archive.buffer.length));
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="${archive.filename}"; filename*=UTF-8''${encodeURIComponent(archive.filename)}`
+  );
+  res.send(archive.buffer);
 });
 
 app.delete("/api/history/videos", async (req, res) => {

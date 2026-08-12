@@ -58,6 +58,50 @@ const historyItem = {
   size: 2048
 };
 
+const bulkDownloadLibrary = {
+  generatedAt: "2026-07-20T10:00:00.000Z",
+  videos: [
+    {
+      id: "video-abcdefghijk",
+      position: 1,
+      title: "Video de prueba",
+      videoUrl: result.metadata.videoUrl,
+      channelName: "Canal local",
+      durationSeconds: 600,
+      transcriptLanguage: "es",
+      processedAt: "2026-07-19T10:00:00.000Z",
+      documents: [
+        {
+          filename: "documento-prueba.md",
+          provider: "openai",
+          model: "gpt-4.1-mini",
+          promptId: "summary",
+          promptName: "Resumen",
+          promptCode: "A",
+          processedAt: "2026-07-19T10:00:00.000Z"
+        },
+        {
+          filename: "documento-segundo.md",
+          provider: "google",
+          model: "gemini-2.0-flash",
+          promptId: "technical",
+          promptName: "Análisis técnico",
+          promptCode: "B",
+          processedAt: "2026-07-19T09:00:00.000Z"
+        }
+      ]
+    },
+    {
+      id: "video-empty",
+      position: 2,
+      title: "Video sin documentos",
+      channelName: "Canal remoto",
+      processedAt: "2026-06-19T10:00:00.000Z",
+      documents: []
+    }
+  ]
+};
+
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -186,6 +230,17 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
         pagination: { page: 1, pageSize: 10, totalPages: 1, totalGroups: 1, totalItems: 1 },
         summary: { uniqueChannels: 1 },
         facets: { channels: [{ value: "Canal local", count: 1 }], models: [{ value: "gpt-4.1-mini", count: 1 }], months: [{ value: "2026-07", count: 1 }] }
+      });
+    }
+    if (pathname === "/api/bulk-download/library") {
+      return json(route, bulkDownloadLibrary);
+    }
+    if (pathname === "/api/bulk-download/archive" && method === "POST") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/zip",
+        headers: { "content-disposition": "attachment; filename=\"CaptionFlow_Zip_260720_120000.zip\"" },
+        body: Buffer.from("PK\u0005\u0006".padEnd(22, "\u0000"), "binary")
       });
     }
     if (pathname === "/api/analytics/dataset") {

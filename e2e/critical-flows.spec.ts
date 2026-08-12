@@ -77,6 +77,48 @@ test("guarda las estrellas de favoritos inmediatamente", async ({ page }) => {
   await expect(page.getByText("3/10 favoritos", { exact: true })).toBeVisible();
 });
 
+test("construye una descarga múltiple jerárquica sin estados inconsistentes", async ({ page }) => {
+  await installMockApi(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Abrir configuracion" }).click();
+  await page.getByRole("tab", { name: "Descargas" }).click();
+  await page.getByRole("button", { name: "Descarga múltiple" }).click();
+
+  const selector = page.getByRole("dialog", { name: "Seleccionar contenido" });
+  await expect(selector).toBeVisible();
+  const selectorBox = await selector.boundingBox();
+  const viewport = page.viewportSize();
+  expect(selectorBox?.width).toBeGreaterThan((viewport?.width || 1) * 0.85);
+  expect(selectorBox?.height).toBeGreaterThan((viewport?.height || 1) * 0.8);
+  await selector.getByRole("button", { name: "Expandir Video de prueba" }).click();
+  const documentCheckbox = selector.getByRole("checkbox", { name: /gpt-4\.1-mini/ });
+  await expect(documentCheckbox).toBeDisabled();
+
+  await selector.getByRole("checkbox", { name: "Seleccionar vídeo Video de prueba" }).check();
+  await expect(documentCheckbox).toBeEnabled();
+  await expect(documentCheckbox).not.toBeChecked();
+  await documentCheckbox.check();
+  await expect(selector.getByText("1 documentos procesados seleccionados", { exact: true })).toBeVisible();
+
+  await selector.getByRole("button", { name: "Cancelar", exact: true }).click();
+  const cancelConfirm = page.getByRole("dialog", { name: "Cancelar selección" });
+  await cancelConfirm.getByRole("button", { name: "Volver" }).click();
+  await expect(documentCheckbox).toBeChecked();
+
+  await selector.getByRole("button", { name: "Seleccionar todo", exact: true }).click();
+  await expect(selector.getByText("2 vídeos seleccionados", { exact: true })).toBeVisible();
+  await expect(selector.getByText("2 documentos procesados seleccionados", { exact: true })).toBeVisible();
+  const accessibility = await new AxeBuilder({ page }).include(".bulk-download-modal").analyze();
+  expect(accessibility.violations.filter((violation) => ["serious", "critical"].includes(violation.impact || ""))).toEqual([]);
+  await selector.getByRole("button", { name: "Descargar", exact: true }).click();
+  const downloadConfirm = page.getByRole("dialog", { name: "Confirmar descarga" });
+  await expect(downloadConfirm).toContainText("¿Quieres descargar 2 vídeos con 2 documentos procesados?");
+  const downloadPromise = page.waitForEvent("download");
+  await downloadConfirm.getByRole("button", { name: "Sí, descargar" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("CaptionFlow_Zip_260720_120000.zip");
+});
+
 test("recupera un trabajo interrumpido y permite reintentarlo", async ({ page }) => {
   const state = await installMockApi(page, { processMode: "interrupted" });
   await page.addInitScript(() => sessionStorage.setItem("captionflow.activeProcessJob", "job-process"));

@@ -163,6 +163,39 @@ export type HistoryPageResponse = {
   };
 };
 
+export type BulkDownloadDocument = {
+  filename: string;
+  provider?: string;
+  model: string;
+  promptId: string;
+  promptName: string;
+  promptCode: string;
+  processedAt?: string;
+};
+
+export type BulkDownloadVideo = {
+  id: string;
+  position: number;
+  title: string;
+  videoUrl?: string;
+  channelName?: string;
+  durationSeconds?: number;
+  uploadDate?: string;
+  transcriptLanguage?: string;
+  processedAt?: string;
+  documents: BulkDownloadDocument[];
+};
+
+export type BulkDownloadLibraryResponse = {
+  generatedAt: string;
+  videos: BulkDownloadVideo[];
+};
+
+export type BulkDownloadRequest = {
+  videoIds: string[];
+  documentFilenames: string[];
+};
+
 export type Settings = {
   activeProvider: ProviderId;
   selectedModels: Partial<Record<ProviderId, string>>;
