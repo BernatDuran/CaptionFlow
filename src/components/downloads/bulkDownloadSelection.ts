@@ -26,6 +26,7 @@ export function setVideoSelected(
 
   if (selected) {
     videoIds.add(video.id);
+    for (const document of video.documents) documentFilenames.add(document.filename);
   } else {
     videoIds.delete(video.id);
     for (const document of video.documents) documentFilenames.delete(document.filename);

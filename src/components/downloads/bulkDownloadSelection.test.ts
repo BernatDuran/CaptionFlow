@@ -28,9 +28,19 @@ test("a child cannot be selected until its parent video is selected", () => {
   assert.equal(invalidAttempt.documentFilenames.size, 0);
 
   const parentSelected = setVideoSelected(empty, videos[0], true);
-  const childSelected = setDocumentSelected(parentSelected, videos[0], "one.md", true);
+  const childDeselected = setDocumentSelected(parentSelected, videos[0], "one.md", false);
+  const childSelected = setDocumentSelected(childDeselected, videos[0], "one.md", true);
   assert.equal(childSelected.documentFilenames.has("one.md"), true);
   assert.equal(isSelectionConsistent(childSelected, videos), true);
+});
+
+test("selecting a video automatically selects all of its documents", () => {
+  const selection = setVideoSelected(emptyBulkDownloadSelection(), videos[0], true);
+  assert.equal(selection.videoIds.has("video-1"), true);
+  assert.equal(selection.documentFilenames.has("one.md"), true);
+  assert.equal(selection.documentFilenames.has("two.md"), true);
+  assert.equal(selection.documentFilenames.size, 2);
+  assert.equal(isSelectionConsistent(selection, videos), true);
 });
 
 test("deselecting a video always clears all of its selected children", () => {

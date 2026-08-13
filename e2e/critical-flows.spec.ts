@@ -96,9 +96,9 @@ test("construye una descarga múltiple jerárquica sin estados inconsistentes", 
 
   await selector.getByRole("checkbox", { name: "Seleccionar vídeo Video de prueba" }).check();
   await expect(documentCheckbox).toBeEnabled();
-  await expect(documentCheckbox).not.toBeChecked();
-  await documentCheckbox.check();
-  await expect(selector.getByText("1 documentos procesados seleccionados", { exact: true })).toBeVisible();
+  await expect(documentCheckbox).toBeChecked();
+  await expect(selector.getByRole("checkbox", { name: /gemini-2\.0-flash/ })).toBeChecked();
+  await expect(selector.getByText("2 documentos procesados seleccionados", { exact: true })).toBeVisible();
 
   await selector.getByRole("button", { name: "Cancelar", exact: true }).click();
   const cancelConfirm = page.getByRole("dialog", { name: "Cancelar selección" });
