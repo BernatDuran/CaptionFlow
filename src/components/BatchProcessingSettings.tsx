@@ -25,6 +25,7 @@ import type {
   ProcessingMode,
   PromptSummary
 } from "../api/types";
+import { MAX_BATCH_PROCESSES } from "../shared/batchLimits";
 import { Button } from "./ui";
 
 type BatchProcessingSettingsProps = {
@@ -42,7 +43,6 @@ type ParsedUrls = {
 };
 
 const ACTIVE_BATCH_STATUSES = new Set(["running", "paused", "interrupted", "cancelling"]);
-export const MAX_BATCH_PROCESSES = 100;
 
 function youtubeVideoId(value: string) {
   try {

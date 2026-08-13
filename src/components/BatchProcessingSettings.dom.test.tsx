@@ -106,7 +106,7 @@ test("announces a finished batch with its exact document state", () => {
   assert.ok(screen.getByRole("button", { name: "Ver detalles" }));
 });
 
-test("disables batch launch when the selection exceeds 100 queued processes", async () => {
+test("selects the available NanoGPT favorites by default", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input) => {
     const url = String(input);
@@ -122,7 +122,58 @@ test("disables batch launch when the selection exceeds 100 queued processes", as
     throw new Error(`Unexpected request: ${url}`);
   };
 
-  const models = Array.from({ length: 6 }, (_, index) => ({
+  try {
+    render(
+      <BatchProcessingSettings
+        models={[
+          { id: "model-a", label: "Modelo A", contextTokens: 128_000 },
+          { id: "model-b", label: "Modelo B", contextTokens: 128_000 },
+          { id: "model-c", label: "Modelo C", contextTokens: 128_000 }
+        ]}
+        favoriteModels={[
+          { provider: "nanogpt", modelId: "model-a" },
+          { provider: "nanogpt", modelId: "model-b" },
+          { provider: "google", modelId: "model-c" },
+          { provider: "nanogpt", modelId: "model-no-disponible" }
+        ]}
+        selectedModel="model-c"
+        isLoadingModels={false}
+      />
+    );
+
+    const modelA = await screen.findByRole("checkbox", { name: /Modelo A/ });
+    const modelB = screen.getByRole("checkbox", { name: /Modelo B/ });
+    assert.equal((modelA as HTMLInputElement).checked, true);
+    assert.equal((modelB as HTMLInputElement).checked, true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sólo favoritos" }));
+    const modelC = screen.getByRole("checkbox", { name: /Modelo C/ });
+    assert.equal((modelC as HTMLInputElement).checked, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("allows exactly 200 queued processes and disables larger selections", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url === "/api/prompts") {
+      return Response.json({ prompts: [
+        { id: "prompt-a", name: "Prompt A", description: "", outputFilenamePrefix: "prompt-a", temperature: 0.2, content: "Prompt A" },
+        { id: "prompt-b", name: "Prompt B", description: "", outputFilenamePrefix: "prompt-b", temperature: 0.2, content: "Prompt B" }
+      ] });
+    }
+    if (url === "/api/batches/subscription") {
+      return Response.json({ available: true, active: true, daily: { remaining: 200 } });
+    }
+    if (url === "/api/batches/current") {
+      return Response.json({ processingMode: { mode: "idle", manualJobs: 0 }, batch: null });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  const models = Array.from({ length: 10 }, (_, index) => ({
     id: `model-${index}`,
     label: `Modelo ${index}`,
     contextTokens: 128_000
@@ -141,7 +192,11 @@ test("disables batch launch when the selection exceeds 100 queued processes", as
     const textarea = await screen.findByRole("textbox", { name: "URLs de YouTube para el lote" });
     fireEvent.change(textarea, { target: { value: urls } });
 
-    await waitFor(() => assert.ok(screen.getByText("120 de 100 procesos máximos en cola")));
+    await waitFor(() => assert.ok(screen.getByText("200 de 200 procesos máximos en cola")));
+    assert.equal((screen.getByRole("button", { name: "Iniciar procesamiento" }) as HTMLButtonElement).disabled, false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Seleccionar todos" }));
+    await waitFor(() => assert.ok(screen.getByText("400 de 200 procesos máximos en cola")));
     assert.equal((screen.getByRole("button", { name: "Iniciar procesamiento" }) as HTMLButtonElement).disabled, true);
   } finally {
     globalThis.fetch = originalFetch;

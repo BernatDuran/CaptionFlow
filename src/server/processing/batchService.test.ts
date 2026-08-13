@@ -31,7 +31,7 @@ test("recovers an active batch as interrupted and keeps manual processing locked
       continueOnError: true,
       reuseExistingResults: false,
       videos: [{ id: "video-1", position: 1, url: "https://youtu.be/DpP2tq74gf4", status: "transcribing", step: "Obteniendo" }],
-      tasks: Array.from({ length: 100 }, (_, index) => ({
+      tasks: Array.from({ length: 200 }, (_, index) => ({
         id: `task-${index}`,
         videoId: "video-1",
         modelId: "model-a",
@@ -72,7 +72,7 @@ test("recovers an active batch as interrupted and keeps manual processing locked
   const writesBeforeCancel = getBatchPersistenceWriteCountForTests();
   const cancelled = await cancelBatch("batch-recovery");
   assert.equal(cancelled.status, "cancelled");
-  assert.equal(cancelled.counts.cancelled, 100);
+  assert.equal(cancelled.counts.cancelled, 200);
   assert.equal(getBatchPersistenceWriteCountForTests() - writesBeforeCancel, 1);
   assert.equal(getProcessingMode().mode, "idle");
 });
@@ -90,17 +90,17 @@ test("validates bounded batch dimensions and known concurrency modes", () => {
   );
   assert.doesNotThrow(() => validateBatchInput({
     urls: Array.from({ length: 20 }, (_, index) => `https://youtu.be/video-${index}`),
-    modelIds: Array.from({ length: 5 }, (_, index) => `model-${index}`),
+    modelIds: Array.from({ length: 10 }, (_, index) => `model-${index}`),
     promptIds: ["prompt-a"],
     concurrencyMode: "automatic"
   }));
   assert.throws(
     () => validateBatchInput({
       urls: Array.from({ length: 20 }, (_, index) => `https://youtu.be/video-${index}`),
-      modelIds: Array.from({ length: 6 }, (_, index) => `model-${index}`),
-      promptIds: ["prompt-a"],
+      modelIds: Array.from({ length: 10 }, (_, index) => `model-${index}`),
+      promptIds: ["prompt-a", "prompt-b"],
       concurrencyMode: "automatic"
     }),
-    (error: unknown) => error instanceof AppError && error.code === "VALIDATION_ERROR" && /100 procesos/.test(error.message)
+    (error: unknown) => error instanceof AppError && error.code === "VALIDATION_ERROR" && /200 procesos/.test(error.message)
   );
 });

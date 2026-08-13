@@ -1,5 +1,6 @@
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { MAX_BATCH_PROCESSES } from "../../shared/batchLimits";
 import { getApiKey, getRootDir, readLocalSettings } from "../config/configService";
 import { listNanoGPTSubscriptionModels } from "../config/modelService";
 import { NanoGPTApiError } from "../ai/providers/nanogpt";
@@ -117,7 +118,7 @@ let persistWriteCount = 0;
 const MAX_URLS = 20;
 const MAX_MODELS = 10;
 const MAX_PROMPTS = 20;
-export const MAX_BATCH_TASKS = 100;
+export const MAX_BATCH_TASKS = MAX_BATCH_PROCESSES;
 const MAX_TRANSCRIPT_CONCURRENCY = 2;
 const MAX_MODEL_CONCURRENCY = 2;
 const MAX_SHORT_RATE_LIMIT_RETRIES = 8;
