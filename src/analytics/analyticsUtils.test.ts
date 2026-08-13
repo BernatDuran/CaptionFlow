@@ -54,6 +54,31 @@ test("filters records by selected dimensions", () => {
   assert.deepEqual(filterRecords(records, { channelName: "Canal B" }).map((item) => item.filename), ["b.md"]);
 });
 
+test("filters complete videos by their exact number of processed documents", () => {
+  const records = [
+    record({ filename: "a-1.md", videoUrl: "https://youtu.be/video-a", videoTitle: "Video A", channelName: "Canal A" }),
+    record({ filename: "a-2.md", videoUrl: "https://youtu.be/video-a", videoTitle: "Video A", channelName: "Canal A" }),
+    record({ filename: "a-3.md", videoUrl: "https://youtu.be/video-a", videoTitle: "Video A", channelName: "Canal A" }),
+    record({ filename: "b-1.md", videoUrl: "https://youtu.be/video-b", videoTitle: "Video B", channelName: "Canal B" })
+  ];
+
+  assert.deepEqual(
+    filterRecords(records, { videoDocumentCount: "3" }).map((item) => item.filename),
+    ["a-1.md", "a-2.md", "a-3.md"]
+  );
+  assert.deepEqual(
+    facetOptions(records, {}, "videoDocumentCount").map(({ value, label, count }) => ({ value, label, count })),
+    [
+      { value: "1", label: "1 documento", count: 1 },
+      { value: "3", label: "3 documentos", count: 1 }
+    ]
+  );
+  assert.deepEqual(
+    facetOptions(records, { channelName: "Canal A" }, "videoDocumentCount").map((option) => option.value),
+    ["3"]
+  );
+});
+
 test("builds facet options excluding the active facet key", () => {
   const records = [
     record({ channelName: "Canal A", provider: "openai" }),

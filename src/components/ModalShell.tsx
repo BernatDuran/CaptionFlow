@@ -66,9 +66,10 @@ type ConfirmModalProps = {
   onClose: () => void;
   nested?: boolean;
   className?: string;
+  backdropClassName?: string;
 };
 
-export function ConfirmModal({ title, children, actions, onClose, nested, className = "" }: ConfirmModalProps) {
+export function ConfirmModal({ title, children, actions, onClose, nested, className = "", backdropClassName = "" }: ConfirmModalProps) {
   const titleId = useId();
   const descriptionId = useId();
 
@@ -78,6 +79,7 @@ export function ConfirmModal({ title, children, actions, onClose, nested, classN
       labelledBy={titleId}
       describedBy={descriptionId}
       nested={nested}
+      backdropClassName={backdropClassName}
       onClose={onClose}
     >
       <h2 id={titleId}>{title}</h2>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "../api/client";
-import type { AnalyticsChartConfig, AnalyticsDashboardConfig, AnalyticsDimensionKey, AnalyticsRecord } from "../shared/analytics";
-import { filterRecords, type AnalyticsFilters } from "../analytics/analyticsUtils";
+import type { AnalyticsChartConfig, AnalyticsDashboardConfig, AnalyticsRecord } from "../shared/analytics";
+import { filterRecords, type AnalyticsFilterKey, type AnalyticsFilters } from "../analytics/analyticsUtils";
 import { DEFAULT_ANALYTICS_CHARTS } from "../components/analytics/constants";
 import type { AnalyticsDatasetResponse, AnalyticsSettingsResponse, ChartClickPayload } from "../components/analytics/types";
 
@@ -86,13 +86,13 @@ export function useAnalyticsDashboard() {
   const activeFilterEntries = useMemo(
     () =>
       Object.entries(filters).filter(([key, value]) => value && !(key === "artifactType" && value === "all")) as [
-        AnalyticsDimensionKey,
+        AnalyticsFilterKey,
         string
       ][],
     [filters]
   );
 
-  function setFilter(key: AnalyticsDimensionKey, value: string) {
+  function setFilter(key: AnalyticsFilterKey, value: string) {
     setFilters((current) => {
       const next = { ...current };
       if (!value) delete next[key];
@@ -110,7 +110,7 @@ export function useAnalyticsDashboard() {
     });
   }
 
-  function clearFilter(key: AnalyticsDimensionKey) {
+  function clearFilter(key: AnalyticsFilterKey) {
     setFilters((current) => {
       const next = { ...current };
       delete next[key];

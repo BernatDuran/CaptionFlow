@@ -13,6 +13,7 @@ type ContextPresetComboboxProps = {
   value: number;
   options: ContextPresetOption[];
   onChange: (value: number) => void;
+  disabled?: boolean;
 };
 
 function ContextCountChip({ option }: { option?: ContextPresetOption }) {
@@ -34,7 +35,7 @@ function ContextCountChip({ option }: { option?: ContextPresetOption }) {
   );
 }
 
-export function ContextPresetCombobox({ value, options, onChange }: ContextPresetComboboxProps) {
+export function ContextPresetCombobox({ value, options, onChange, disabled }: ContextPresetComboboxProps) {
   const [isOpen, setIsOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -73,6 +74,7 @@ export function ContextPresetCombobox({ value, options, onChange }: ContextPrese
         ref={triggerRef}
         className="context-combobox-trigger"
         type="button"
+        disabled={disabled}
         aria-label="Seleccionar contexto minimo"
         aria-haspopup="listbox"
         aria-expanded={isOpen}

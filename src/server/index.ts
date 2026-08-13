@@ -34,6 +34,7 @@ import { createRateLimiter } from "./rateLimit";
 import {
   assertDashboardPayload,
   parseActiveModelInput,
+  parseBatchInput,
   parseFavoriteModels,
   parseFilename,
   parseId,
@@ -45,6 +46,21 @@ import {
 import { listHistoryPage, type HistoryQuery } from "./history/historyService";
 import { logServerError } from "./logger";
 import { createBulkDownloadArchive, listBulkDownloadLibrary } from "./downloads/bulkDownloadService";
+import {
+  cancelBatch,
+  createBatch,
+  ensureBatchServiceLoaded,
+  getBatch,
+  getBatchLibrary,
+  getCurrentBatch,
+  getNanoGPTSubscriptionStatus,
+  pauseBatch,
+  previewBatch,
+  resumeBatch,
+  retryFailedBatchTasks,
+  validateBatchInput
+} from "./processing/batchService";
+import { acquireProcessingConfigurationMutation, getProcessingMode } from "./processing/executionCoordinator";
 
 export const app = express();
 const port = Number(process.env.PORT || 8787);
@@ -74,6 +90,16 @@ const processRateLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
 
 function isProvider(value: unknown): value is ProviderId {
   return value === "openai" || value === "google" || value === "nanogpt";
+}
+
+async function withProcessingConfigurationMutation<T>(operation: () => Promise<T>) {
+  await ensureBatchServiceLoaded();
+  const release = acquireProcessingConfigurationMutation();
+  try {
+    return await operation();
+  } finally {
+    release();
+  }
 }
 
 app.get("/api/providers", async (_req, res) => {
@@ -106,11 +132,15 @@ app.get("/api/favorite-models", async (_req, res) => {
 });
 
 app.put("/api/settings/favorites", async (req, res) => {
-  res.json({ favoriteModels: await saveFavoriteModels(parseFavoriteModels(req.body?.favoriteModels)) });
+  const favoriteModels = parseFavoriteModels(req.body?.favoriteModels);
+  res.json({
+    favoriteModels: await withProcessingConfigurationMutation(() => saveFavoriteModels(favoriteModels))
+  });
 });
 
 app.put("/api/settings/active-model", async (req, res) => {
-  res.json(await activateFavoriteModel(parseActiveModelInput(req.body)));
+  const favorite = parseActiveModelInput(req.body);
+  res.json(await withProcessingConfigurationMutation(() => activateFavoriteModel(favorite)));
 });
 
 app.get("/api/prompts", async (_req, res) => {
@@ -164,31 +194,35 @@ app.get("/api/settings", async (_req, res) => {
 
 app.post("/api/settings", async (req, res) => {
   const body = parseSettingsInput(req.body);
-  const outputRootDir = body.outputRootDir;
+  const saved = await withProcessingConfigurationMutation(async () => {
+    const outputRootDir = body.outputRootDir;
 
-  if (outputRootDir) {
-    try {
-      await fs.mkdir(outputRootDir, { recursive: true });
-    } catch (err) {
-      throw new AppError("VALIDATION_ERROR", "La ruta de almacenamiento no es válida o no se tienen permisos de escritura.", 400);
+    if (outputRootDir) {
+      try {
+        await fs.mkdir(outputRootDir, { recursive: true });
+      } catch {
+        throw new AppError("VALIDATION_ERROR", "La ruta de almacenamiento no es válida o no se tienen permisos de escritura.", 400);
+      }
     }
-  }
 
-  const saved = await writeLocalSettings({
-    activeProvider: body.activeProvider,
-    selectedModels: body.selectedModels,
-    favoriteModels: body.favoriteModels,
-    minimumModelContextTokens: body.minimumModelContextTokens,
-    outputRootDir,
-    analyticsEnabled: body.analyticsEnabled
+    return writeLocalSettings({
+      activeProvider: body.activeProvider,
+      selectedModels: body.selectedModels,
+      favoriteModels: body.favoriteModels,
+      minimumModelContextTokens: body.minimumModelContextTokens,
+      outputRootDir,
+      analyticsEnabled: body.analyticsEnabled
+    });
   });
 
   res.json(saved);
 });
 
 app.post("/api/restart", async (_req, res) => {
-  reloadEnvironment();
-  const settings = await readLocalSettings();
+  const settings = await withProcessingConfigurationMutation(async () => {
+    reloadEnvironment();
+    return readLocalSettings();
+  });
 
   res.json({
     ok: true,
@@ -244,6 +278,56 @@ app.post("/api/process", processRateLimiter, async (req, res) => {
 
 app.get("/api/process/:jobId", async (req, res) => {
   res.json(await getProcessJob(parseId(req.params.jobId, "el ID del proceso")));
+});
+
+app.get("/api/processing-mode", async (_req, res) => {
+  await ensureBatchServiceLoaded();
+  res.setHeader("Cache-Control", "no-store");
+  res.json(getProcessingMode());
+});
+
+app.get("/api/batches/current", async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await getCurrentBatch());
+});
+
+app.get("/api/batches/subscription", async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await getNanoGPTSubscriptionStatus());
+});
+
+app.get("/api/batches/library", async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await getBatchLibrary());
+});
+
+app.post("/api/batches/preview", async (req, res) => {
+  res.json(await previewBatch(validateBatchInput(parseBatchInput(req.body))));
+});
+
+app.post("/api/batches", async (req, res) => {
+  res.status(202).json(await createBatch(validateBatchInput(parseBatchInput(req.body))));
+});
+
+app.get("/api/batches/:batchId", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await getBatch(parseId(req.params.batchId, "el ID del lote")));
+});
+
+app.post("/api/batches/:batchId/pause", async (req, res) => {
+  res.json(await pauseBatch(parseId(req.params.batchId, "el ID del lote")));
+});
+
+app.post("/api/batches/:batchId/resume", async (req, res) => {
+  res.status(202).json(await resumeBatch(parseId(req.params.batchId, "el ID del lote")));
+});
+
+app.post("/api/batches/:batchId/retry", async (req, res) => {
+  res.status(202).json(await retryFailedBatchTasks(parseId(req.params.batchId, "el ID del lote")));
+});
+
+app.delete("/api/batches/:batchId", async (req, res) => {
+  res.json(await cancelBatch(parseId(req.params.batchId, "el ID del lote")));
 });
 
 app.get("/api/process-requests/:clientRequestId", async (req, res) => {

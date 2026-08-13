@@ -7,11 +7,12 @@ import { ContextPresetCombobox, type ContextPresetOption } from "./ContextPreset
 type GeneralSettingsTabProps = {
   analyticsEnabled: boolean;
   isRestarting: boolean;
+  disabled?: boolean;
   onAnalyticsToggle: (checked: boolean) => void;
   onRestart: () => void;
 };
 
-export function GeneralSettingsTab({ analyticsEnabled, isRestarting, onAnalyticsToggle, onRestart }: GeneralSettingsTabProps) {
+export function GeneralSettingsTab({ analyticsEnabled, isRestarting, disabled, onAnalyticsToggle, onRestart }: GeneralSettingsTabProps) {
   return (
     <>
       <div className="settings-option-card">
@@ -20,7 +21,7 @@ export function GeneralSettingsTab({ analyticsEnabled, isRestarting, onAnalytics
           <span>Activa el dashboard local con filtros, métricas y gráficos personalizados.</span>
         </div>
         <label className="settings-switch">
-          <input type="checkbox" checked={analyticsEnabled} onChange={(event) => onAnalyticsToggle(event.target.checked)} />
+          <input type="checkbox" checked={analyticsEnabled} disabled={disabled} onChange={(event) => onAnalyticsToggle(event.target.checked)} />
           <span>Habilitar analítica de datos</span>
         </label>
       </div>
@@ -30,7 +31,7 @@ export function GeneralSettingsTab({ analyticsEnabled, isRestarting, onAnalytics
           <strong>Reiniciar configuración</strong>
           <span>Recarga el archivo .env y actualiza las claves detectadas.</span>
         </div>
-        <Button type="button" onClick={onRestart} disabled={isRestarting}>
+        <Button type="button" onClick={onRestart} disabled={isRestarting || disabled}>
           <RefreshCw className={isRestarting ? "spin" : undefined} size={17} />
           {isRestarting ? "Reiniciando" : "Reiniciar"}
         </Button>
@@ -41,10 +42,11 @@ export function GeneralSettingsTab({ analyticsEnabled, isRestarting, onAnalytics
 
 type StorageSettingsTabProps = {
   outputRootDir: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
 };
 
-export function StorageSettingsTab({ outputRootDir, onChange }: StorageSettingsTabProps) {
+export function StorageSettingsTab({ outputRootDir, disabled, onChange }: StorageSettingsTabProps) {
   return (
     <>
       <label className="field settings-grid-span">
@@ -53,6 +55,7 @@ export function StorageSettingsTab({ outputRootDir, onChange }: StorageSettingsT
           type="text"
           placeholder="Ej: C:\Ruta\Al\Contenido (Vacío para usar la carpeta del proyecto)"
           value={outputRootDir}
+          disabled={disabled}
           onChange={(event) => onChange(event.target.value)}
         />
       </label>
@@ -74,6 +77,7 @@ type ModelsSettingsTabProps = {
   settings: Settings;
   favoriteNotice: string;
   isSavingFavorite: boolean;
+  disabled?: boolean;
   onActiveProviderChange: (provider: ProviderId) => void;
   onMinimumContextChange: (value: number) => void;
   onSelectedModelChange: (model: string) => void;
@@ -89,6 +93,7 @@ export function ModelsSettingsTab({
   settings,
   favoriteNotice,
   isSavingFavorite,
+  disabled,
   onActiveProviderChange,
   onMinimumContextChange,
   onSelectedModelChange,
@@ -98,7 +103,7 @@ export function ModelsSettingsTab({
     <>
       <label className="field">
         <span>Proveedor de IA</span>
-        <select value={settings.activeProvider} onChange={(event) => onActiveProviderChange(event.target.value as ProviderId)}>
+        <select disabled={disabled} value={settings.activeProvider} onChange={(event) => onActiveProviderChange(event.target.value as ProviderId)}>
           {providers.map((provider) => (
             <option key={provider.id} value={provider.id}>
               {provider.name}
@@ -125,6 +130,7 @@ export function ModelsSettingsTab({
               favoriteModels={settings.favoriteModels}
               onToggleFavorite={onToggleFavorite}
               isSavingFavorite={isSavingFavorite}
+              disabled={disabled}
             />
           )}
           {favoriteNotice ? <div className="model-favorite-notice" role="status">{favoriteNotice}</div> : null}
@@ -136,6 +142,7 @@ export function ModelsSettingsTab({
             value={settings.minimumModelContextTokens ?? 0}
             options={contextOptions}
             onChange={onMinimumContextChange}
+            disabled={disabled}
           />
         </label>
       </div>

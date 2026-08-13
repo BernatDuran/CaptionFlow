@@ -91,7 +91,7 @@ export function BulkDownloadModal({ onClose }: BulkDownloadModalProps) {
   }, []);
 
   const videos = library?.videos || [];
-  const options = useMemo(() => bulkDownloadFilterOptions(videos), [videos]);
+  const options = useMemo(() => bulkDownloadFilterOptions(videos, filters), [filters, videos]);
   const filteredVideos = useMemo(() => filterBulkDownloadVideos(videos, filters), [filters, videos]);
   const selectedVideoCount = selection.videoIds.size;
   const selectedDocumentCount = selection.documentFilenames.size;

@@ -27,3 +27,19 @@ test("propagates caller cancellation", async () => {
     (error: unknown) => error instanceof AppError && error.code === "PROCESS_CANCELLED"
   );
 });
+
+test("returns long rate limits to the scheduler without sleeping or retrying", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return new Response("limited", { status: 429, headers: { "retry-after": "3600" } });
+  }) as typeof fetch;
+  try {
+    const response = await fetchWithPolicy("https://example.invalid", {}, { provider: "Test", maxRetries: 2, timeoutMs: 5000 });
+    assert.equal(response.status, 429);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

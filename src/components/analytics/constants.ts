@@ -1,11 +1,13 @@
-import type { AnalyticsChartConfig, AnalyticsDimensionKey } from "../../shared/analytics";
+import type { AnalyticsChartConfig } from "../../shared/analytics";
+import type { AnalyticsFilterKey } from "../../analytics/analyticsUtils";
 
-export const ANALYTICS_FILTERS: { key: AnalyticsDimensionKey; label: string; allLabel: string }[] = [
+export const ANALYTICS_FILTERS: { key: AnalyticsFilterKey; label: string; allLabel: string }[] = [
   { key: "channelName", label: "Canal", allLabel: "Todos los canales" },
   { key: "provider", label: "Proveedor IA", allLabel: "Todos" },
   { key: "model", label: "Modelo", allLabel: "Todos" },
   { key: "promptName", label: "Prompt", allLabel: "Todos" },
   { key: "videoTitle", label: "Video/documento", allLabel: "Todos" },
+  { key: "videoDocumentCount", label: "Documentos por vídeo", allLabel: "Cualquier cantidad" },
   { key: "month", label: "Mes", allLabel: "Todos los meses" }
 ];
 

@@ -139,6 +139,7 @@ export type ResultMetadata = {
   promptId: string;
   promptName: string;
   promptContent?: string;
+  promptTemperature?: number;
   resultFilename: string;
   transcriptRef: string;
   transcriptHash: string;
@@ -214,6 +215,14 @@ export type AppErrorCode =
   | "PROCESS_CANCELLED"
   | "PROCESS_QUEUE_FULL"
   | "PROCESS_NOT_RETRYABLE"
+  | "PROCESS_MODE_CONFLICT"
+  | "PROCESS_CONFIGURATION_BUSY"
+  | "BATCH_NOT_FOUND"
+  | "BATCH_NOT_RETRYABLE"
+  | "BATCH_ALREADY_ACTIVE"
+  | "BATCH_SUBSCRIPTION_REQUIRED"
+  | "BATCH_MODEL_CATALOG_UNAVAILABLE"
+  | "BATCH_EXISTING_RESULTS_CONFIRMATION_REQUIRED"
   | "DIAGRAM_JOB_NOT_FOUND"
   | "DIAGRAM_QUEUE_FULL"
   | "DIAGRAM_TIMEOUT"

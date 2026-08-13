@@ -40,6 +40,19 @@
   overflow-y: auto;
 }
 
+.settings-lock-notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 9px;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+  font-size: 13px;
+  font-weight: 650;
+}
+
 .settings-loading,
 .settings-model-loading {
   display: grid;

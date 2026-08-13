@@ -4,12 +4,16 @@ import type { Settings } from "../src/api/types";
 
 export type MockApiState = {
   processMode?: "complete" | "running" | "interrupted" | "unknownLimits";
+  batchCompletion?: "completed" | "partial" | "cancelled";
+  configurationLockedMode?: "manual" | "batch";
+  batchModePolls: number;
   processPolls: number;
   processAllowsUnknownLimits: boolean;
   retried: boolean;
   cancelled: boolean;
   diagramPolls: number;
   analyticsRecordCount?: 1 | 2;
+  batchCreatedPayload?: Record<string, unknown>;
 };
 
 const result = {
@@ -102,6 +106,26 @@ const bulkDownloadLibrary = {
   ]
 };
 
+const batchProcessingLibrary = {
+  generatedAt: "2026-07-20T10:00:00.000Z",
+  videos: [
+    {
+      ...bulkDownloadLibrary.videos[0],
+      documents: [
+        {
+          filename: "documento-nanogpt.md",
+          provider: "nanogpt",
+          model: "qwen/qwen3.5-397b-a17b",
+          promptId: "summary",
+          promptName: "Resumen",
+          promptCode: "A",
+          processedAt: "2026-07-19T11:00:00.000Z"
+        }
+      ]
+    }
+  ]
+};
+
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 }
@@ -109,6 +133,7 @@ function json(route: Route, body: unknown, status = 200) {
 export async function installMockApi(page: Page, input: Partial<MockApiState> = {}) {
   const state: MockApiState = {
     processMode: "complete",
+    batchModePolls: 0,
     processPolls: 0,
     processAllowsUnknownLimits: false,
     retried: false,
@@ -119,7 +144,7 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
   };
   let dashboards: AnalyticsDashboardConfig[] = [];
   let settings: Settings = {
-    activeProvider: "openai",
+    activeProvider: input.batchCompletion || input.configurationLockedMode === "batch" ? "nanogpt" : "openai",
     selectedModels: {
       openai: "gpt-4.1-mini",
       google: "gemini-2.0-flash",
@@ -151,6 +176,155 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
 
     if (pathname === "/api/prompts") {
       return json(route, { prompts: [{ id: "summary", name: "Resumen", description: "Resumen", outputFilenamePrefix: "resumen", temperature: 0.2, content: "Resume" }] });
+    }
+    if (pathname === "/api/processing-mode") {
+      state.batchModePolls += 1;
+      if (state.configurationLockedMode === "manual") {
+        return json(route, { mode: "manual", manualJobs: 1 });
+      }
+      if (state.configurationLockedMode === "batch") {
+        return json(route, { mode: "batch", manualJobs: 0, batchId: "batch-active" });
+      }
+      if (state.batchCompletion && state.batchModePolls <= 2) {
+        return json(route, { mode: "batch", manualJobs: 0, batchId: "batch-finished" });
+      }
+      return json(route, { mode: "idle", manualJobs: 0 });
+    }
+    if (pathname === "/api/batches/current") {
+      if (state.configurationLockedMode === "batch") {
+        return json(route, {
+          processingMode: { mode: "batch", manualJobs: 0, batchId: "batch-active" },
+          batch: {
+            id: "batch-active",
+            status: "running",
+            concurrencyMode: "automatic",
+            maxConcurrentAnalyses: 4,
+            continueOnError: true,
+            reuseExistingResults: false,
+            videos: [{
+              id: "batch-video-active",
+              position: 1,
+              url: result.metadata.videoUrl,
+              title: result.metadata.title,
+              status: "processing",
+              step: "Generando documentos",
+              transcriptWords: result.metadata.transcriptWords,
+              transcriptCharacters: 6_000
+            }],
+            tasks: [{
+              id: "batch-task-active",
+              videoId: "batch-video-active",
+              modelId: "qwen/qwen3.5-397b-a17b",
+              modelLabel: "Qwen 3.5",
+              modelContextTokens: 32_000,
+              promptId: "summary",
+              promptName: "Resumen",
+              status: "running",
+              step: "Generando documento",
+              attempts: 1,
+              createdAt: "2026-08-13T10:00:00.000Z",
+              updatedAt: "2026-08-13T10:01:00.000Z"
+            }],
+            counts: { videos: 1, videosReady: 1, total: 1, completed: 0, running: 1, queued: 0, failed: 0, cancelled: 0, skipped: 0 },
+            createdAt: "2026-08-13T10:00:00.000Z",
+            startedAt: "2026-08-13T10:00:00.000Z",
+            updatedAt: "2026-08-13T10:01:00.000Z"
+          }
+        });
+      }
+      if (!state.batchCompletion && !state.batchCreatedPayload) {
+        return json(route, {
+          processingMode: { mode: "idle", manualJobs: 0 },
+          batch: null
+        });
+      }
+      const status = state.batchCompletion || "completed";
+      const failed = status === "partial" ? 2 : 0;
+      const cancelled = status === "cancelled" ? 3 : 0;
+      const completed = 10 - failed - cancelled;
+      return json(route, {
+        processingMode: { mode: "idle", manualJobs: 0 },
+        batch: {
+          id: "batch-finished",
+          status,
+          concurrencyMode: "automatic",
+          maxConcurrentAnalyses: 4,
+          continueOnError: true,
+          reuseExistingResults: false,
+          videos: [],
+          tasks: [],
+          counts: state.batchCreatedPayload
+            ? { videos: 1, videosReady: 1, total: 1, completed: 0, running: 0, queued: 0, failed: 0, cancelled: 0, skipped: 1 }
+            : { videos: 2, videosReady: 2, total: 10, completed, running: 0, queued: 0, failed, cancelled, skipped: 0 },
+          createdAt: "2026-08-13T10:00:00.000Z",
+          startedAt: "2026-08-13T10:00:00.000Z",
+          updatedAt: "2026-08-13T10:10:00.000Z",
+          completedAt: "2026-08-13T10:10:00.000Z"
+        }
+      });
+    }
+    if (pathname === "/api/batches/subscription") {
+      return json(route, { available: true, active: true, daily: { remaining: 950 } });
+    }
+    if (pathname === "/api/batches/library") {
+      return json(route, batchProcessingLibrary);
+    }
+    if (pathname === "/api/batches/preview" && method === "POST") {
+      return json(route, {
+        totalCombinations: 1,
+        existingCombinations: 1,
+        newCombinations: 0,
+        conflicts: [{
+          videoId: "video-abcdefghijk",
+          videoTitle: "Video de prueba",
+          modelId: "qwen/qwen3.5-397b-a17b",
+          promptId: "summary",
+          promptName: "Resumen",
+          existingDocuments: 1,
+          latestProcessedAt: "2026-07-19T11:00:00.000Z"
+        }]
+      });
+    }
+    if (pathname === "/api/batches" && method === "POST") {
+      state.batchCreatedPayload = JSON.parse(request.postData() || "{}") as Record<string, unknown>;
+      return json(route, {
+        id: "batch-library-skip",
+        status: "completed",
+        concurrencyMode: "automatic",
+        maxConcurrentAnalyses: 4,
+        continueOnError: true,
+        reuseExistingResults: false,
+        source: "library",
+        existingResultPolicy: "skip",
+        videos: [{
+          id: "batch-video-1",
+          libraryVideoId: "video-abcdefghijk",
+          position: 1,
+          url: result.metadata.videoUrl,
+          status: "ready",
+          step: "Transcripción histórica disponible",
+          title: "Video de prueba"
+        }],
+        tasks: [{
+          id: "batch-task-1",
+          videoId: "batch-video-1",
+          modelId: "qwen/qwen3.5-397b-a17b",
+          modelLabel: "Qwen 3.5",
+          modelContextTokens: 32000,
+          promptId: "summary",
+          promptName: "Resumen",
+          status: "skipped",
+          step: "Omitido: la combinación ya existe",
+          attempts: 0,
+          createdAt: "2026-08-13T10:00:00.000Z",
+          updatedAt: "2026-08-13T10:00:00.000Z"
+        }],
+        counts: { videos: 1, videosReady: 1, total: 1, completed: 0, running: 0, queued: 0, failed: 0, cancelled: 0, skipped: 1 },
+        createdAt: "2026-08-13T10:00:00.000Z",
+        startedAt: "2026-08-13T10:00:00.000Z",
+        updatedAt: "2026-08-13T10:00:00.000Z",
+        completedAt: "2026-08-13T10:00:00.000Z"
+      }, 201);
     }
     if (pathname === "/api/diagram-prompts") {
       return json(route, { prompts: [{ id: "flowchart", name: "Flujo", description: "Flujo principal", diagramType: "flowchart", temperature: 0.2 }] });

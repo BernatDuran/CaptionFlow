@@ -1,13 +1,13 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { BarChart3, Loader2, Moon, Settings, Sun } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ArrowRight, BarChart3, CircleAlert, Loader2, Moon, Settings, Sun } from "lucide-react";
 import { apiFetch } from "./api/client";
-import type { ProcessResult } from "./api/types";
+import type { Batch, ProcessingMode, ProcessResult } from "./api/types";
 import { ProcessingStatus } from "./components/ProcessingStatus";
 import { PromptSelector } from "./components/PromptSelector";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { FavoriteModelSwitcher } from "./components/FavoriteModelSwitcher";
 import { Button, IconButton } from "./components/ui";
-import { ExistingDiagramConfirmDialog, ProcessConfirmationDialog } from "./components/AppDialogs";
+import { BatchCompletionDialog, ExistingDiagramConfirmDialog, ProcessConfirmationDialog } from "./components/AppDialogs";
 import { AppErrorSummary } from "./components/AppErrorSummary";
 import { FeatureErrorBoundary } from "./components/FeatureErrorBoundary";
 import { useCustomPrompt } from "./hooks/useCustomPrompt";
@@ -20,6 +20,7 @@ import { useProviderSummary } from "./hooks/useProviderSummary";
 import { useTextDocumentModal } from "./hooks/useTextDocumentModal";
 import { useTheme } from "./hooks/useTheme";
 import { formatModelDisplayId, formatTokenLimitSummary } from "./utils/formatters";
+import type { BatchSettingsView, SettingsTab } from "./components/settings/constants";
 
 const AnalyticsDashboard = lazy(() =>
   import("./components/AnalyticsDashboard").then((module) => ({ default: module.AnalyticsDashboard }))
@@ -29,6 +30,7 @@ const ResultPreview = lazy(() => import("./components/ResultPreview").then((modu
 const DiagramModal = lazy(() => import("./components/DiagramModal").then((module) => ({ default: module.DiagramModal })));
 const PromptEditorModal = lazy(() => import("./components/PromptEditorModal").then((module) => ({ default: module.PromptEditorModal })));
 const TextDisplayModal = lazy(() => import("./components/TextDisplayModal").then((module) => ({ default: module.TextDisplayModal })));
+const ACTIVE_BATCH_STATUSES = new Set<Batch["status"]>(["running", "paused", "interrupted", "cancelling"]);
 
 function LazyFeatureFallback() {
   return <div className="feature-loading" role="status">Cargando...</div>;
@@ -37,8 +39,16 @@ function LazyFeatureFallback() {
 export function App() {
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("models");
+  const [settingsBatchView, setSettingsBatchView] = useState<BatchSettingsView>("planner");
+  const [settingsBatchTargetId, setSettingsBatchTargetId] = useState<string | undefined>(undefined);
   const [activeView, setActiveView] = useState<"main" | "analytics">("main");
+  const [processingMode, setProcessingMode] = useState<ProcessingMode>({ mode: "idle", manualJobs: 0 });
+  const [batchCompletion, setBatchCompletion] = useState<Batch | null>(null);
   const youtubeInputRef = useRef<HTMLInputElement>(null);
+  const observedBatchIdRef = useRef<string | undefined>(undefined);
+  const processingModePollInFlightRef = useRef(false);
+  const notifiedBatchRunsRef = useRef(new Set<string>());
   const { theme, toggleTheme } = useTheme();
 
   const { error: promptsError, isLoadingPrompts, loadPrompts, prompts, selectedPrompt, setSelectedPrompt } = usePrompts();
@@ -75,15 +85,58 @@ export function App() {
   const diagramActions = useDiagramActions({ diagramPrompts, onDiagramChanged: loadHistory });
   const textModal = useTextDocumentModal(history);
 
+  const handleBatchFinished = useCallback((batch: Batch) => {
+    const runKey = `${batch.id}:${batch.completedAt || batch.updatedAt}:${batch.status}`;
+    if (notifiedBatchRunsRef.current.has(runKey)) return;
+    notifiedBatchRunsRef.current.add(runKey);
+    setBatchCompletion(batch);
+    void loadHistory();
+  }, [loadHistory]);
+
   useEffect(() => {
     if (!isAnalyticsEnabled && activeView === "analytics") {
       setActiveView("main");
     }
   }, [activeView, isAnalyticsEnabled]);
 
+  useEffect(() => {
+    let mounted = true;
+    const refresh = async () => {
+      if (processingModePollInFlightRef.current) return;
+      processingModePollInFlightRef.current = true;
+      try {
+        const mode = await apiFetch<ProcessingMode>("/api/processing-mode", { timeoutMs: 10_000 });
+        if (!mounted) return;
+        if (mode.mode === "batch" && mode.batchId) {
+          observedBatchIdRef.current = mode.batchId;
+        } else if (observedBatchIdRef.current) {
+          const finishedBatchId = observedBatchIdRef.current;
+          const current = await apiFetch<{ batch: Batch | null }>("/api/batches/current", { timeoutMs: 20_000 });
+          if (mounted && current.batch?.id === finishedBatchId && !ACTIVE_BATCH_STATUSES.has(current.batch.status)) {
+            handleBatchFinished(current.batch);
+          }
+          observedBatchIdRef.current = undefined;
+        }
+        if (mounted) setProcessingMode(mode);
+      } catch {
+        // El sondeo se reintentará; un fallo transitorio no debe bloquear la interfaz.
+      } finally {
+        processingModePollInFlightRef.current = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1_500);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, [handleBatchFinished]);
+
+  const isManualBlockedByBatch = processingMode.mode === "batch";
+
   const canProcess = useMemo(
-    () => youtubeUrl.trim().length > 0 && Boolean(selectedPrompt) && !isProcessing && !isLoadingPrompts,
-    [isLoadingPrompts, isProcessing, selectedPrompt, youtubeUrl]
+    () => youtubeUrl.trim().length > 0 && Boolean(selectedPrompt) && !isProcessing && !isLoadingPrompts && !isManualBlockedByBatch,
+    [isLoadingPrompts, isManualBlockedByBatch, isProcessing, selectedPrompt, youtubeUrl]
   );
 
   const visibleErrors = [
@@ -115,6 +168,13 @@ export function App() {
     setYoutubeUrl(url);
     youtubeInputRef.current?.focus();
     youtubeInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  function openSettings(tab: SettingsTab, batchView: BatchSettingsView = "planner", batchTargetId?: string) {
+    setSettingsInitialTab(tab);
+    setSettingsBatchView(batchView);
+    setSettingsBatchTargetId(batchTargetId);
+    setIsSettingsOpen(true);
   }
 
   async function handleOpenHistory(filename: string) {
@@ -149,7 +209,7 @@ export function App() {
               <BarChart3 size={20} />
             </IconButton>
           ) : null}
-          <IconButton type="button" aria-label="Abrir configuracion" onClick={() => setIsSettingsOpen(true)}>
+          <IconButton type="button" aria-label="Abrir configuracion" onClick={() => openSettings("models")}>
             <Settings size={20} />
           </IconButton>
           </>
@@ -179,13 +239,13 @@ export function App() {
                 value={youtubeUrl}
                 onChange={(event) => setYoutubeUrl(event.target.value)}
                 placeholder="https://www.youtube.com/watch?v=..."
-                disabled={isProcessing}
+                disabled={isProcessing || isManualBlockedByBatch}
               />
               {activeProviderInfo ? (
                 <FavoriteModelSwitcher
                   activeProviderInfo={activeProviderInfo}
-                  disabled={isProcessing}
-                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  disabled={isProcessing || processingMode.mode !== "idle"}
+                  onOpenSettings={() => openSettings("models")}
                   onModelChanged={(model) => {
                     setActiveProviderInfo({
                       providerId: model.provider,
@@ -204,16 +264,29 @@ export function App() {
               prompts={prompts}
               value={selectedPrompt}
               onChange={handlePromptChange}
-              disabled={isProcessing || isLoadingPrompts}
+              disabled={isProcessing || isLoadingPrompts || isManualBlockedByBatch}
               isCustomizing={customPrompt.isCustomPromptEnabled}
               onToggleCustomizing={customPrompt.handleToggleCustomPrompt}
             />
 
             <Button variant="primary" type="submit" disabled={!canProcess}>
               {isProcessing ? <Loader2 className="spin" size={18} /> : null}
-              Procesar
+              {isManualBlockedByBatch ? "Lote en curso" : "Procesar"}
             </Button>
           </form>
+
+          {isManualBlockedByBatch ? (
+            <div className="manual-processing-blocked" role="status">
+              <CircleAlert size={19} aria-hidden="true" />
+              <span>
+                <strong>Procesamiento por lotes en curso</strong>
+                <small>El procesamiento manual volverá a estar disponible cuando finalice o se cancele.</small>
+              </span>
+              <button type="button" onClick={() => openSettings("batch", "current", processingMode.batchId)}>
+                Ver lote <ArrowRight size={14} aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
 
           <ProcessingStatus
             status={status}
@@ -285,6 +358,16 @@ export function App() {
         onGenerateNew={(choice) => void diagramActions.handleDiagram(choice.filename, choice.promptId, "generate")}
       />
 
+      <BatchCompletionDialog
+        batch={batchCompletion}
+        onClose={() => setBatchCompletion(null)}
+        onViewDetails={() => {
+          const batchId = batchCompletion?.id;
+          setBatchCompletion(null);
+          openSettings("batch", "details", batchId);
+        }}
+      />
+
       {customPrompt.isEditorModalOpen ? (
         <Suspense fallback={<LazyFeatureFallback />}>
           <PromptEditorModal
@@ -304,8 +387,14 @@ export function App() {
       {isSettingsOpen ? (
         <Suspense fallback={<LazyFeatureFallback />}>
           <SettingsModal
+            key={`${settingsInitialTab}:${settingsBatchView}:${settingsBatchTargetId || "default"}`}
+            initialTab={settingsInitialTab}
+            batchInitialView={settingsBatchView}
+            batchTargetId={settingsBatchTargetId}
+            processingMode={processingMode}
             onClose={() => setIsSettingsOpen(false)}
             onPromptsChanged={loadPrompts}
+            onBatchFinished={handleBatchFinished}
             onSettingsChanged={(settings) => {
               setIsAnalyticsEnabled(Boolean(settings.analyticsEnabled));
               void loadProviderSummary();

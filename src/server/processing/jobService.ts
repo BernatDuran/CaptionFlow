@@ -5,6 +5,8 @@ import { processVideo, type ProcessVideoResult } from "./processingService";
 import { logJobEvent } from "../logger";
 import { getRootDir } from "../config/configService";
 import { atomicWriteJson, readJsonFile } from "../storage/safeStorage";
+import { acquireManualProcessing, releaseManualProcessing } from "./executionCoordinator";
+import { ensureBatchServiceLoaded } from "./batchService";
 
 type ProcessJobStatus = "queued" | "running" | "completed" | "error" | "cancelled" | "interrupted";
 
@@ -180,6 +182,7 @@ async function runJob(id: string) {
   } finally {
     activeJobs -= 1;
     controllers.delete(id);
+    releaseManualProcessing(id);
     await persistJobs();
     drainQueue();
   }
@@ -193,6 +196,7 @@ function drainQueue() {
 }
 
 export async function startProcessJob(input: ProcessJobInput) {
+  await ensureBatchServiceLoaded();
   await ensureJobsLoaded();
   cleanupOldJobs();
   if (input.clientRequestId) {
@@ -204,24 +208,35 @@ export async function startProcessJob(input: ProcessJobInput) {
   }
 
   const id = randomUUID();
-  const createdAt = now();
-  const job: ProcessJobSnapshot = {
-    id,
-    clientRequestId: input.clientRequestId,
-    status: "queued",
-    step: "En cola",
-    phase: "validation",
-    createdAt,
-    updatedAt: createdAt
-  };
-  jobs.set(id, job);
-  inputs.set(id, input);
-  controllers.set(id, new AbortController());
-  queue.push(id);
-  void logJobEvent({ level: "info", jobId: id, jobType: "process", status: "queued", step: "En cola" });
-  await persistJobs();
-  drainQueue();
-  return jobs.get(id) as ProcessJobSnapshot;
+  acquireManualProcessing(id);
+  try {
+    const createdAt = now();
+    const job: ProcessJobSnapshot = {
+      id,
+      clientRequestId: input.clientRequestId,
+      status: "queued",
+      step: "En cola",
+      phase: "validation",
+      createdAt,
+      updatedAt: createdAt
+    };
+    jobs.set(id, job);
+    inputs.set(id, input);
+    controllers.set(id, new AbortController());
+    queue.push(id);
+    await persistJobs();
+    void logJobEvent({ level: "info", jobId: id, jobType: "process", status: "queued", step: "En cola" });
+    drainQueue();
+    return jobs.get(id) as ProcessJobSnapshot;
+  } catch (error) {
+    const queueIndex = queue.indexOf(id);
+    if (queueIndex >= 0) queue.splice(queueIndex, 1);
+    jobs.delete(id);
+    inputs.delete(id);
+    controllers.delete(id);
+    releaseManualProcessing(id);
+    throw error;
+  }
 }
 
 export async function getProcessJobByClientRequestId(clientRequestId: string) {
@@ -247,6 +262,7 @@ export async function cancelProcessJob(id: string) {
   const queueIndex = queue.indexOf(id);
   if (queueIndex >= 0) queue.splice(queueIndex, 1);
   inputs.delete(id);
+  releaseManualProcessing(id);
   updateJob(id, { status: "cancelled", step: "Cancelado", canRetry: false });
   void logJobEvent({ level: "info", jobId: id, jobType: "process", status: "cancelled", step: "Cancelado" });
   await persistJobs();
@@ -254,6 +270,7 @@ export async function cancelProcessJob(id: string) {
 }
 
 export async function retryProcessJob(id: string) {
+  await ensureBatchServiceLoaded();
   const job = await getProcessJob(id);
   const input = inputs.get(id);
   if (!input || (job.status !== "interrupted" && job.status !== "error")) {
@@ -262,21 +279,33 @@ export async function retryProcessJob(id: string) {
   if (queue.length >= MAX_QUEUED_JOBS) {
     throw new AppError("PROCESS_QUEUE_FULL", "Hay demasiados procesos pendientes. Intentalo de nuevo mas tarde.", 503);
   }
-  controllers.set(id, new AbortController());
-  updateJob(id, {
-    status: "queued",
-    step: "En cola para reintento",
-    detail: job.phase && ["transcript", "prompt", "generation", "saving"].includes(job.phase)
-      ? "Se reutilizara la transcripcion guardada"
-      : undefined,
-    error: undefined,
-    canRetry: false
-  });
-  queue.push(id);
-  await persistJobs();
-  void logJobEvent({ level: "info", jobId: id, jobType: "process", status: "queued", step: "Reintento en cola" });
-  drainQueue();
-  return jobs.get(id) as ProcessJobSnapshot;
+  acquireManualProcessing(id);
+  try {
+    controllers.set(id, new AbortController());
+    jobs.set(id, {
+      ...job,
+      status: "queued",
+      step: "En cola para reintento",
+      detail: job.phase && ["transcript", "prompt", "generation", "saving"].includes(job.phase)
+        ? "Se reutilizara la transcripcion guardada"
+        : undefined,
+      error: undefined,
+      canRetry: false,
+      updatedAt: now()
+    });
+    queue.push(id);
+    await persistJobs();
+    void logJobEvent({ level: "info", jobId: id, jobType: "process", status: "queued", step: "Reintento en cola" });
+    drainQueue();
+    return jobs.get(id) as ProcessJobSnapshot;
+  } catch (error) {
+    const queueIndex = queue.indexOf(id);
+    if (queueIndex >= 0) queue.splice(queueIndex, 1);
+    jobs.set(id, job);
+    controllers.delete(id);
+    releaseManualProcessing(id);
+    throw error;
+  }
 }
 
 export function getJobCapacity() {
@@ -285,6 +314,7 @@ export function getJobCapacity() {
 
 export async function resetProcessJobStateForTests() {
   await persistChain.catch(() => undefined);
+  for (const id of jobs.keys()) releaseManualProcessing(id);
   jobs.clear();
   controllers.clear();
   inputs.clear();

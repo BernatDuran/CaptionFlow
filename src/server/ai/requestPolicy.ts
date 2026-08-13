@@ -9,13 +9,18 @@ function positiveInteger(value: string | undefined, fallback: number) {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+const MAX_INLINE_RETRY_AFTER_MS = 30_000;
+
 function retryDelay(attempt: number, response?: Response) {
   const retryAfterHeader = response?.headers.get("retry-after");
-  const retryAfter = retryAfterHeader === null || retryAfterHeader === undefined ? Number.NaN : Number(retryAfterHeader);
-  if (Number.isFinite(retryAfter) && retryAfter >= 0) {
-    return Math.min(retryAfter * 1000, 10_000);
+  if (retryAfterHeader) {
+    const seconds = Number(retryAfterHeader);
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+    const date = Date.parse(retryAfterHeader);
+    if (Number.isFinite(date)) return Math.max(0, date - Date.now());
   }
-  return Math.min(500 * 2 ** attempt, 4_000);
+  const base = Math.min(500 * 2 ** attempt, 4_000);
+  return base + Math.floor(Math.random() * Math.max(1, base * 0.2));
 }
 
 function wait(ms: number, signal?: AbortSignal) {
@@ -55,8 +60,10 @@ export async function fetchWithPolicy(
       const response = await fetch(url, { ...init, signal });
       const retryable = RETRYABLE_STATUSES.has(response.status) || response.status >= 500;
       if (!retryable || attempt >= maxRetries) return response;
+      const delay = retryDelay(attempt, response);
+      if (response.status === 429 && delay > MAX_INLINE_RETRY_AFTER_MS) return response;
       await response.body?.cancel();
-      await wait(retryDelay(attempt, response), options.signal);
+      await wait(delay, options.signal);
     } catch (error) {
       if (options.signal?.aborted) {
         throw new AppError("PROCESS_CANCELLED", "El proceso fue cancelado.", 409);

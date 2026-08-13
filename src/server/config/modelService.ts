@@ -2,7 +2,7 @@ import { MODEL_CATALOG } from "./modelCatalog";
 import { getApiKey } from "./configService";
 import { getOpenAILimits } from "./openaiModelLimits";
 import { getModelCapabilities } from "./modelCapabilities";
-import type { ModelDefinition, ProviderId } from "../types";
+import { AppError, type ModelDefinition, type ProviderId } from "../types";
 
 type OpenAICompatibleModelsResponse = {
   data?: Array<{ id?: string; name?: string; context_length?: number; max_output_tokens?: number }>;
@@ -70,9 +70,12 @@ async function fetchOpenAIModels(): Promise<ModelDefinition[]> {
   }
 }
 
-async function fetchNanoGPTModels(): Promise<ModelDefinition[]> {
+async function fetchNanoGPTModels(allowFallback = true): Promise<ModelDefinition[]> {
   const apiKey = getApiKey("nanogpt");
-  if (!apiKey) return sortModels(MODEL_CATALOG.nanogpt);
+  if (!apiKey) {
+    if (allowFallback) return sortModels(MODEL_CATALOG.nanogpt);
+    throw new AppError("API_KEY_MISSING", "Falta NANOGPT_API_KEY o NANO_GPT_API_KEY en .env.", 400);
+  }
 
   const { controller, timeout } = withTimeout();
   try {
@@ -81,7 +84,14 @@ async function fetchNanoGPTModels(): Promise<ModelDefinition[]> {
       signal: controller.signal
     });
     const data = (await response.json().catch(() => ({}))) as OpenAICompatibleModelsResponse;
-    if (!response.ok || !Array.isArray(data.data)) return MODEL_CATALOG.nanogpt;
+    if (!response.ok || !Array.isArray(data.data)) {
+      if (allowFallback) return sortModels(MODEL_CATALOG.nanogpt);
+      throw new AppError(
+        "BATCH_MODEL_CATALOG_UNAVAILABLE",
+        `No se pudo validar el catálogo de modelos de la suscripción NanoGPT (HTTP ${response.status}).`,
+        502
+      );
+    }
 
     const models = data.data
       .filter((model) => Boolean(model.id || model.name))
@@ -102,8 +112,22 @@ async function fetchNanoGPTModels(): Promise<ModelDefinition[]> {
         };
       });
 
-    return models.length > 0 ? sortModels(models) : sortModels(MODEL_CATALOG.nanogpt);
-  } catch {
+    if (models.length > 0) return sortModels(models);
+    if (allowFallback) return sortModels(MODEL_CATALOG.nanogpt);
+    throw new AppError(
+      "BATCH_MODEL_CATALOG_UNAVAILABLE",
+      "La suscripción NanoGPT no ha devuelto ningún modelo disponible.",
+      502
+    );
+  } catch (error) {
+    if (!allowFallback) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        "BATCH_MODEL_CATALOG_UNAVAILABLE",
+        "No se pudo consultar el catálogo real de modelos de la suscripción NanoGPT.",
+        502
+      );
+    }
     return sortModels(MODEL_CATALOG.nanogpt);
   } finally {
     clearTimeout(timeout);
@@ -160,4 +184,8 @@ export async function listModels(provider: ProviderId): Promise<ModelDefinition[
   }
 
   return fetchOpenAIModels();
+}
+
+export function listNanoGPTSubscriptionModels() {
+  return fetchNanoGPTModels(false);
 }

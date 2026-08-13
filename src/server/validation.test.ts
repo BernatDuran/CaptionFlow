@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AppError } from "./types";
-import { assertDashboardPayload, parseFavoriteModels, parseProcessInput, parsePromptInput, parseSettingsInput } from "./validation";
+import { assertDashboardPayload, parseBatchInput, parseFavoriteModels, parseProcessInput, parsePromptInput, parseSettingsInput } from "./validation";
 
 function isValidationError(error: unknown) {
   return error instanceof AppError && error.code === "VALIDATION_ERROR";
@@ -53,6 +53,51 @@ test("validates and limits favorite models", () => {
     { provider: "openai", modelId: "gpt-4.1-mini" },
     { provider: "openai", modelId: "gpt-4.1-mini" }
   ]), isValidationError);
+});
+
+test("normalizes a bounded batch request and rejects unsupported concurrency", () => {
+  assert.deepEqual(parseBatchInput({
+    urls: ["https://youtu.be/abcdef", "https://youtu.be/abcdef"],
+    modelIds: ["model-a", "model-a"],
+    promptIds: ["prompt-a"],
+    concurrencyMode: "automatic",
+    continueOnError: false,
+    reuseExistingResults: true
+  }), {
+    source: "youtube_urls",
+    urls: ["https://youtu.be/abcdef"],
+    libraryVideoIds: [],
+    modelIds: ["model-a"],
+    promptIds: ["prompt-a"],
+    concurrencyMode: "automatic",
+    continueOnError: false,
+    reuseExistingResults: true,
+    existingResultPolicy: undefined
+  });
+  assert.deepEqual(parseBatchInput({
+    source: "library",
+    libraryVideoIds: ["video-a", "video-a", "video-b"],
+    modelIds: ["model-a"],
+    promptIds: ["prompt-a"],
+    concurrencyMode: "automatic",
+    existingResultPolicy: "skip"
+  }), {
+    source: "library",
+    urls: [],
+    libraryVideoIds: ["video-a", "video-b"],
+    modelIds: ["model-a"],
+    promptIds: ["prompt-a"],
+    concurrencyMode: "automatic",
+    continueOnError: true,
+    reuseExistingResults: false,
+    existingResultPolicy: "skip"
+  });
+  assert.throws(() => parseBatchInput({
+    urls: ["https://youtu.be/abcdef"],
+    modelIds: ["model-a"],
+    promptIds: ["prompt-a"],
+    concurrencyMode: "unlimited"
+  }), isValidationError);
 });
 
 test("limits analytics dashboard complexity", () => {

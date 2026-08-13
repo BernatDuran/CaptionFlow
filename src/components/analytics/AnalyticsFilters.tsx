@@ -1,6 +1,11 @@
 import { X } from "lucide-react";
 import type { AnalyticsDimensionKey, AnalyticsRecord } from "../../shared/analytics";
-import { facetOptions, formatDimensionValue, type AnalyticsFilters as AnalyticsFiltersState } from "../../analytics/analyticsUtils";
+import {
+  facetOptions,
+  formatAnalyticsFilterValue,
+  type AnalyticsFilterKey,
+  type AnalyticsFilters as AnalyticsFiltersState
+} from "../../analytics/analyticsUtils";
 import { ANALYTICS_FILTERS } from "./constants";
 import { getDimensionLabel } from "./chartUtils";
 
@@ -32,7 +37,7 @@ function AnalyticsSelect({ label, value, options, allLabel, onChange }: Analytic
 type AnalyticsFilterBarProps = {
   records: AnalyticsRecord[];
   filters: AnalyticsFiltersState;
-  onSetFilter: (key: AnalyticsDimensionKey, value: string) => void;
+  onSetFilter: (key: AnalyticsFilterKey, value: string) => void;
 };
 
 export function AnalyticsFilterBar({ records, filters, onSetFilter }: AnalyticsFilterBarProps) {
@@ -61,8 +66,8 @@ export function AnalyticsFilterBar({ records, filters, onSetFilter }: AnalyticsF
 }
 
 type ActiveFilterChipsProps = {
-  entries: [AnalyticsDimensionKey, string][];
-  onClearFilter: (key: AnalyticsDimensionKey) => void;
+  entries: [AnalyticsFilterKey, string][];
+  onClearFilter: (key: AnalyticsFilterKey) => void;
 };
 
 export function ActiveFilterChips({ entries, onClearFilter }: ActiveFilterChipsProps) {
@@ -73,7 +78,7 @@ export function ActiveFilterChips({ entries, onClearFilter }: ActiveFilterChipsP
       {entries.map(([key, value]) => (
         <button key={`${key}-${value}`} type="button" onClick={() => onClearFilter(key)}>
           <span>
-            {getDimensionLabel(key)}: {formatDimensionValue(key, value)}
+            {key === "videoDocumentCount" ? "Documentos por vídeo" : getDimensionLabel(key)}: {formatAnalyticsFilterValue(key, value)}
           </span>
           <X size={13} />
         </button>
