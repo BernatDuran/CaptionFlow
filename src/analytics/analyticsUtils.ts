@@ -6,7 +6,8 @@ import {
   type AnalyticsRecord
 } from "../shared/analytics";
 
-export type AnalyticsFilters = Partial<Record<AnalyticsDimensionKey, string>>;
+export type AnalyticsFilterKey = AnalyticsDimensionKey | "videoDocumentCount";
+export type AnalyticsFilters = Partial<Record<AnalyticsFilterKey, string>>;
 
 export type FacetOption = {
   value: string;
@@ -69,6 +70,11 @@ export function formatDimensionValue(key: AnalyticsDimensionKey, value: string) 
   return value;
 }
 
+export function formatAnalyticsFilterValue(key: AnalyticsFilterKey, value: string) {
+  if (key === "videoDocumentCount") return `${value} ${value === "1" ? "documento" : "documentos"}`;
+  return formatDimensionValue(key, value);
+}
+
 export function getMetricValue(record: AnalyticsRecord, key?: AnalyticsMetricKey) {
   if (!key) return null;
   const value = record[key];
@@ -82,17 +88,54 @@ export function getConfiguredMetricValue(record: AnalyticsRecord, config: Pick<A
   return getMetricValue(record, config.metric);
 }
 
+function videoIdentity(record: AnalyticsRecord) {
+  return record.videoUrl?.trim() || record.videoTitle?.trim() || `document:${record.filename}`;
+}
+
+function documentCountsByVideo(records: AnalyticsRecord[]) {
+  const filenamesByVideo = new Map<string, Set<string>>();
+  for (const record of records) {
+    const identity = videoIdentity(record);
+    const filenames = filenamesByVideo.get(identity) || new Set<string>();
+    filenames.add(record.filename);
+    filenamesByVideo.set(identity, filenames);
+  }
+  return new Map([...filenamesByVideo].map(([identity, filenames]) => [identity, filenames.size]));
+}
+
 export function filterRecords(records: AnalyticsRecord[], filters: AnalyticsFilters = {}) {
-  const activeFilters = Object.entries(filters).filter((entry): entry is [AnalyticsDimensionKey, string] => Boolean(entry[1]));
+  const activeFilters = Object.entries(filters).filter((entry): entry is [AnalyticsFilterKey, string] => Boolean(entry[1]));
   if (activeFilters.length === 0) return records;
 
+  const documentCounts = documentCountsByVideo(records);
+
   return records.filter((record) =>
-    activeFilters.every(([key, value]) => getDimensionValues(record, key).includes(value))
+    activeFilters.every(([key, value]) =>
+      key === "videoDocumentCount"
+        ? String(documentCounts.get(videoIdentity(record)) || 0) === value
+        : getDimensionValues(record, key).includes(value)
+    )
   );
 }
 
-export function facetOptions(records: AnalyticsRecord[], filters: AnalyticsFilters, key: AnalyticsDimensionKey): FacetOption[] {
+export function facetOptions(records: AnalyticsRecord[], filters: AnalyticsFilters, key: AnalyticsFilterKey): FacetOption[] {
   const scoped = filterRecords(records, Object.fromEntries(Object.entries(filters).filter(([filterKey]) => filterKey !== key)) as AnalyticsFilters);
+  if (key === "videoDocumentCount") {
+    const documentCounts = documentCountsByVideo(records);
+    const visibleVideoIds = new Set(scoped.map(videoIdentity));
+    const videoCountsByDocumentCount = new Map<number, number>();
+    for (const identity of visibleVideoIds) {
+      const documentCount = documentCounts.get(identity) || 0;
+      videoCountsByDocumentCount.set(documentCount, (videoCountsByDocumentCount.get(documentCount) || 0) + 1);
+    }
+    return [...videoCountsByDocumentCount]
+      .sort(([left], [right]) => left - right)
+      .map(([value, count]) => ({
+        value: String(value),
+        label: formatAnalyticsFilterValue(key, String(value)),
+        count
+      }));
+  }
   const counts = new Map<string, number>();
 
   for (const record of scoped) {

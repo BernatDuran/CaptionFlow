@@ -129,6 +129,7 @@ export function BatchLibrarySelector({
         <label><span>Fecha</span><select value={filters.month} onChange={(event) => updateFilter("month", event.target.value)} disabled={disabled}><option value="">Todas</option>{options.months.map((value) => <option key={value} value={value}>{formatMonth(value)}</option>)}</select></label>
         <label><span>Modelo previo</span><select value={filters.model} onChange={(event) => updateFilter("model", event.target.value)} disabled={disabled}><option value="">Todos</option>{options.models.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
         <label><span>Prompt previo</span><select value={filters.promptId} onChange={(event) => updateFilter("promptId", event.target.value)} disabled={disabled}><option value="">Todos</option>{options.prompts.map((prompt) => <option key={prompt.id} value={prompt.id}>{prompt.code} · {prompt.name}</option>)}</select></label>
+        <label><span>N.º documentos</span><select value={filters.documentCount} onChange={(event) => updateFilter("documentCount", event.target.value)} disabled={disabled}><option value="">Cualquiera</option>{options.documentCounts.map((value) => <option key={value} value={value}>{value} {value === 1 ? "documento" : "documentos"}</option>)}</select></label>
         <button
           type="button"
           className="batch-library-reset"

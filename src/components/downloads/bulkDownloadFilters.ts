@@ -5,19 +5,22 @@ export type BulkDownloadFilters = {
   month: string;
   model: string;
   promptId: string;
+  documentCount: string;
 };
 
 export const EMPTY_BULK_DOWNLOAD_FILTERS: BulkDownloadFilters = {
   channel: "",
   month: "",
   model: "",
-  promptId: ""
+  promptId: "",
+  documentCount: ""
 };
 
 export function filterBulkDownloadVideos(videos: BulkDownloadVideo[], filters: BulkDownloadFilters) {
   return videos.flatMap((video) => {
     if (filters.channel && video.channelName !== filters.channel) return [];
     if (filters.month && !video.processedAt?.startsWith(filters.month)) return [];
+    if (filters.documentCount && video.documents.length !== Number(filters.documentCount)) return [];
 
     const documents = video.documents.filter((document) => {
       if (filters.model && document.model !== filters.model) return false;
@@ -47,6 +50,7 @@ export function bulkDownloadFilterOptions(videos: BulkDownloadVideo[]) {
     channels: unique(videos.map((video) => video.channelName)),
     months: unique(videos.map((video) => video.processedAt?.slice(0, 7))).reverse(),
     models: unique(videos.flatMap((video) => video.documents.map((document) => document.model))),
+    documentCounts: [...new Set(videos.map((video) => video.documents.length))].sort((a, b) => a - b),
     prompts: [...prompts.values()].sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }))
   };
 }

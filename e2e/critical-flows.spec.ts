@@ -110,6 +110,9 @@ test("reprocesa vídeos guardados y permite omitir combinaciones existentes", as
   await page.getByRole("tab", { name: "Procesamiento por lotes" }).click();
 
   await page.getByRole("radio", { name: /Vídeos ya procesados/ }).check();
+  const documentCountFilter = page.getByLabel("N.º documentos");
+  await expect(documentCountFilter).toContainText("1 documento");
+  await documentCountFilter.selectOption("1");
   const storedVideo = page.getByRole("checkbox", { name: /Video de prueba/ });
   await expect(storedVideo).toBeVisible();
   await storedVideo.check();

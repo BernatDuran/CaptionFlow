@@ -294,7 +294,7 @@
 
 .batch-library-filters {
   display: grid;
-  grid-template-columns: minmax(220px, 1.4fr) repeat(4, minmax(120px, 0.75fr)) 34px;
+  grid-template-columns: minmax(210px, 1.35fr) repeat(5, minmax(105px, 0.75fr)) 34px;
   align-items: end;
   gap: 7px;
 }

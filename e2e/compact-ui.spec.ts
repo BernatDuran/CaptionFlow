@@ -39,6 +39,19 @@ test("oculta la configuracion avanzada de los graficos hasta solicitarla", async
   await expect(chartSelects.first()).toBeVisible();
 });
 
+test("filtra la analitica por numero de documentos procesados por video", async ({ page }) => {
+  await installMockApi(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Abrir analitica" }).click();
+  await expect(page.getByRole("heading", { name: "Analitica" })).toBeVisible({ timeout: 20_000 });
+
+  const documentCountFilter = page.getByLabel("Documentos por vídeo");
+  await expect(documentCountFilter).toContainText("1 documento (2)");
+  await documentCountFilter.selectOption("1");
+  await expect(page.getByText("2 registros filtrados", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Documentos por vídeo: 1 documento" })).toBeVisible();
+});
+
 test("guarda la configuracion del dashboard principal tras recargar", async ({ page }) => {
   await installMockApi(page);
   await page.goto("/");
