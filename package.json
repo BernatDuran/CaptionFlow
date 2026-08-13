@@ -13,6 +13,10 @@
     "test": "tsx --test src/**/*.test.ts",
     "test:dom": "tsx --test src/**/*.dom.test.tsx",
     "test:e2e": "npm run test:e2e:install && playwright test",
+    "test:automation": "node --test automation/*.test.mjs",
+    "automation:smoke": "node automation/captionflow-runner.mjs --model-count 1 --video-count 1",
+    "automation:full": "node automation/captionflow-runner.mjs --full-run",
+    "dev:automation": "node automation/control-server.mjs",
     "test:e2e:install": "playwright install chromium",
     "typecheck": "tsc --noEmit"
   },

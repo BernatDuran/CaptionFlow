@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CaptionFlow · Control local</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #111827;
+        color: #f9fafb;
+      }
+
+      body {
+        display: grid;
+        min-height: 100vh;
+        place-items: center;
+        margin: 0;
+        background: radial-gradient(circle at top, #24324f 0, #111827 52%);
+      }
+
+      main {
+        width: min(820px, calc(100vw - 40px));
+        padding: 30px;
+        border: 1px solid #374151;
+        border-radius: 18px;
+        background: rgba(17, 24, 39, 0.96);
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+      }
+
+      h1, h2 {
+        margin: 0;
+      }
+
+      h1 {
+        font-size: 25px;
+      }
+
+      h2 {
+        font-size: 17px;
+      }
+
+      p {
+        color: #cbd5e1;
+        line-height: 1.5;
+      }
+
+      .panel {
+        margin-top: 22px;
+        padding: 18px;
+        border: 1px solid #374151;
+        border-radius: 14px;
+        background: rgba(15, 23, 42, 0.75);
+      }
+
+      .panel-head,
+      .footer,
+      .system-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .system-actions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+
+      #system-summary {
+        display: block;
+        margin-top: 5px;
+        color: #94a3b8;
+        font-size: 13px;
+      }
+
+      .checks {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 16px;
+      }
+
+      .check {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        min-height: 48px;
+        padding: 10px;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        background: #0f172a;
+      }
+
+      .check.ok {
+        border-color: #166534;
+      }
+
+      .check.fail {
+        border-color: #991b1b;
+      }
+
+      .check-icon {
+        flex: 0 0 auto;
+        font-size: 16px;
+      }
+
+      .check strong,
+      .check small {
+        display: block;
+      }
+
+      .check small {
+        margin-top: 3px;
+        color: #94a3b8;
+        line-height: 1.35;
+      }
+
+      #system-status,
+      #status {
+        min-height: 22px;
+        margin-top: 12px;
+        color: #93c5fd;
+        font-size: 14px;
+      }
+
+      #system-status.error,
+      #status.error {
+        color: #fca5a5;
+      }
+
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        min-height: 175px;
+        margin-top: 14px;
+        padding: 14px;
+        resize: vertical;
+        border: 1px solid #4b5563;
+        border-radius: 12px;
+        outline: none;
+        background: #0f172a;
+        color: #f8fafc;
+        font: inherit;
+        line-height: 1.5;
+      }
+
+      textarea:focus {
+        border-color: #60a5fa;
+        box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2);
+      }
+
+      .footer {
+        margin-top: 14px;
+      }
+
+      #count {
+        color: #94a3b8;
+        font-size: 14px;
+      }
+
+      button,
+      .link-button {
+        display: inline-block;
+        padding: 10px 16px;
+        border: 0;
+        border-radius: 10px;
+        background: #2563eb;
+        color: white;
+        cursor: pointer;
+        font: inherit;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      button.secondary,
+      .link-button.secondary {
+        background: #334155;
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+      }
+
+      @media (max-width: 640px) {
+        main {
+          width: calc(100vw - 24px);
+          padding: 20px;
+        }
+
+        .panel-head,
+        .footer {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .system-actions {
+          justify-content: flex-start;
+        }
+
+        .checks {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>CaptionFlow · Control local</h1>
+      <p>Pega hasta 20 enlaces de YouTube separados por comas o saltos de línea. El lote solo comienza después de una confirmación explícita.</p>
+
+      <section class="panel" aria-labelledby="system-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="system-title">Estado del entorno</h2>
+            <span id="system-summary">Sin comprobar todavía</span>
+          </div>
+          <div class="system-actions">
+            <button id="check-system" type="button" class="secondary">Comprobar sistema</button>
+            <button id="restart-system" type="button" class="secondary">Reiniciar servicios</button>
+            <a class="link-button secondary" href="http://127.0.0.1:5174/" target="_blank" rel="noreferrer">Abrir CaptionFlow</a>
+          </div>
+        </div>
+        <div id="checks" class="checks" aria-live="polite"></div>
+        <div id="system-status" role="status"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="batch-title">
+        <h2 id="batch-title">Nuevo lote</h2>
+        <form id="form">
+          <textarea id="urls" autofocus placeholder="https://youtu.be/...\nhttps://www.youtube.com/watch?v=..."></textarea>
+          <label><input id="confirm-run" type="checkbox"> Confirmo que esta acción procesará contenido con los modelos configurados y puede consumir cuota.</label>
+          <div class="footer">
+            <span id="count">0/20 enlaces válidos</span>
+            <button id="start" type="submit" disabled>Iniciar procesamiento</button>
+          </div>
+          <div id="status" role="status"></div>
+        </form>
+      </section>
+    </main>
+    <script>
+      const maxUrls = 20;
+      const controlOrigin = location.origin;
+      const form = document.getElementById("form");
+      const field = document.getElementById("urls");
+      const count = document.getElementById("count");
+      const startButton = document.getElementById("start");
+      const confirmRun = document.getElementById("confirm-run");
+      const status = document.getElementById("status");
+      const checkButton = document.getElementById("check-system");
+      const restartButton = document.getElementById("restart-system");
+      const systemSummary = document.getElementById("system-summary");
+      const checks = document.getElementById("checks");
+      const systemStatus = document.getElementById("system-status");
+
+      function endpoint(path) {
+        return controlOrigin + path;
+      }
+
+      async function requestJson(path, options) {
+        const response = await fetch(endpoint(path), options);
+        const text = await response.text();
+        let payload;
+        try {
+          payload = text ? JSON.parse(text) : {};
+        } catch {
+          payload = { message: text };
+        }
+        if (!response.ok) {
+          throw new Error(payload.message || text || ("HTTP " + response.status));
+        }
+        return payload;
+      }
+
+      function renderHealth(payload) {
+        checks.replaceChildren();
+        for (const check of payload.checks || []) {
+          const item = document.createElement("div");
+          item.className = "check " + (check.ok ? "ok" : "fail");
+          const icon = document.createElement("span");
+          icon.className = "check-icon";
+          icon.textContent = check.ok ? "✓" : "!";
+          const copy = document.createElement("div");
+          const title = document.createElement("strong");
+          title.textContent = check.label;
+          const detail = document.createElement("small");
+          detail.textContent = check.detail || (check.ok ? "Disponible." : "No disponible.");
+          copy.append(title, detail);
+          item.append(icon, copy);
+          checks.append(item);
+        }
+        systemSummary.textContent = payload.ok
+          ? "Todo lo necesario está disponible."
+          : "Hay elementos que requieren atención.";
+        systemStatus.textContent = "Comprobado: " + new Date(payload.checkedAt).toLocaleTimeString();
+        systemStatus.className = payload.ok ? "" : "error";
+      }
+
+      async function checkSystem() {
+        checkButton.disabled = true;
+        systemStatus.className = "";
+        systemStatus.textContent = "Comprobando frontend, backend, navegador y archivos locales…";
+        try {
+          renderHealth(await requestJson("/health"));
+        } catch (error) {
+          checks.replaceChildren();
+          systemSummary.textContent = "No se puede contactar con el panel local.";
+          systemStatus.className = "error";
+          systemStatus.textContent = error.message + " Ejecuta npm run dev:automation.";
+        } finally {
+          checkButton.disabled = false;
+        }
+      }
+
+      checkButton.addEventListener("click", () => void checkSystem());
+
+      restartButton.addEventListener("click", async () => {
+        if (!window.confirm("Se reiniciarán los servicios locales. ¿Continuar?")) return;
+        restartButton.disabled = true;
+        systemStatus.className = "";
+        systemStatus.textContent = "Reiniciando servicios…";
+        try {
+          const result = await requestJson("/restart", { method: "POST" });
+          renderHealth(result.health);
+          systemStatus.textContent = "Reinicio terminado.";
+        } catch (error) {
+          systemStatus.className = "error";
+          systemStatus.textContent = error.message;
+        } finally {
+          restartButton.disabled = false;
+        }
+      });
+
+      function clean(value) {
+        return value.trim().replace(/[\])}>.,;]+$/, "");
+      }
+
+      function parseUrls() {
+        return field.value.split(/[,\n]+/).map(clean).filter(Boolean);
+      }
+
+      function isYouTubeUrl(value) {
+        try {
+          const parsed = new URL(value);
+          const hostname = parsed.hostname.toLowerCase();
+          return parsed.protocol === "https:" &&
+            (hostname === "youtu.be" || hostname === "youtube.com" || hostname.endsWith(".youtube.com"));
+        } catch {
+          return false;
+        }
+      }
+
+      function currentState() {
+        const urls = parseUrls();
+        const valid = urls.length > 0 && urls.length <= maxUrls && urls.every(isYouTubeUrl);
+        count.textContent = urls.length + "/" + maxUrls + " enlaces" + (valid ? " válidos" : "");
+        startButton.disabled = !valid || !confirmRun.checked;
+        return { urls, valid };
+      }
+
+      function showError(message) {
+        status.textContent = message;
+        status.className = "error";
+      }
+
+      field.addEventListener("input", () => {
+        status.textContent = "";
+        status.className = "";
+        currentState();
+      });
+      confirmRun.addEventListener("change", currentState);
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const state = currentState();
+        if (!state.valid) {
+          showError("Introduce entre 1 y 20 enlaces válidos de YouTube.");
+          return;
+        }
+        field.disabled = true;
+        startButton.disabled = true;
+        status.textContent = "Lote recibido. Iniciando el procesamiento…";
+        try {
+          await requestJson("/submit", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ urls: state.urls, confirmed: confirmRun.checked })
+          });
+          status.textContent = "Lote iniciado correctamente.";
+          await checkSystem();
+        } catch (error) {
+          field.disabled = false;
+          currentState();
+          showError("No se pudo iniciar el lote: " + error.message);
+        }
+      });
+
+      const prefill = new URLSearchParams(location.search).get("prefill");
+      if (prefill) {
+        field.value = prefill;
+        currentState();
+      } else {
+        currentState();
+        field.focus();
+      }
+      void checkSystem();
+    </script>
+  </body>
+</html>
