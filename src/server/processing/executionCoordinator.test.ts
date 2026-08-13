@@ -4,6 +4,7 @@ import { AppError } from "../types";
 import {
   acquireBatchProcessing,
   acquireManualProcessing,
+  acquireProcessingConfigurationMutation,
   getProcessingMode,
   releaseBatchProcessing,
   releaseManualProcessing,
@@ -43,4 +44,26 @@ test("allows several manual jobs without allowing a batch between them", () => {
   assert.throws(() => acquireBatchProcessing("batch-1"), AppError);
   releaseManualProcessing("manual-2");
   acquireBatchProcessing("batch-1");
+});
+
+test("configuration mutations and processing starts exclude each other", () => {
+  const releaseConfiguration = acquireProcessingConfigurationMutation();
+  assert.throws(() => acquireManualProcessing("manual-1"), (error: unknown) => (
+    error instanceof AppError && error.code === "PROCESS_CONFIGURATION_BUSY"
+  ));
+  assert.throws(() => acquireBatchProcessing("batch-1"), (error: unknown) => (
+    error instanceof AppError && error.code === "PROCESS_CONFIGURATION_BUSY"
+  ));
+  releaseConfiguration();
+
+  acquireBatchProcessing("batch-1");
+  assert.throws(() => acquireProcessingConfigurationMutation(), (error: unknown) => (
+    error instanceof AppError && error.code === "PROCESS_MODE_CONFLICT"
+  ));
+  releaseBatchProcessing("batch-1");
+
+  acquireManualProcessing("manual-1");
+  assert.throws(() => acquireProcessingConfigurationMutation(), (error: unknown) => (
+    error instanceof AppError && error.code === "PROCESS_MODE_CONFLICT"
+  ));
 });

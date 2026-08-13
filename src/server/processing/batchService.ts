@@ -1,7 +1,7 @@
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { getApiKey, getRootDir, readLocalSettings } from "../config/configService";
-import { listModels } from "../config/modelService";
+import { listNanoGPTSubscriptionModels } from "../config/modelService";
 import { NanoGPTApiError } from "../ai/providers/nanogpt";
 import { listPrompts } from "../prompts/promptService";
 import { atomicWriteJson, readJsonFile } from "../storage/safeStorage";
@@ -60,6 +60,7 @@ export type BatchTaskSnapshot = {
   status: BatchTaskStatus;
   step: string;
   attempts: number;
+  rateLimitRetries?: number;
   notBefore?: string;
   result?: Pick<ProcessVideoResult, "filename" | "downloadUrl" | "pdfUrl" | "metadata">;
   error?: BatchError;
@@ -106,15 +107,22 @@ const launchTimestamps: number[] = [];
 const scheduledDrains = new Map<string, ReturnType<typeof setTimeout>>();
 const autoResumeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const reusableResultIndexes = new Map<string, Promise<Map<string, BatchTaskSnapshot["result"]>>>();
+const finalizingBatches = new Map<string, Promise<void>>();
 let loadPromise: Promise<void> | null = null;
 let persistChain = Promise.resolve();
+let persistTimer: ReturnType<typeof setTimeout> | undefined;
+let persistDirty = false;
+let persistWriteCount = 0;
 
 const MAX_URLS = 20;
 const MAX_MODELS = 10;
 const MAX_PROMPTS = 20;
-const MAX_TASKS = 2_000;
+export const MAX_BATCH_TASKS = 100;
 const MAX_TRANSCRIPT_CONCURRENCY = 2;
 const MAX_MODEL_CONCURRENCY = 2;
+const MAX_SHORT_RATE_LIMIT_RETRIES = 8;
+const PERSIST_DEBOUNCE_MS = 750;
+const PERSIST_RETRY_MS = 3_000;
 const TERMINAL_BATCH_STATUSES = new Set<BatchStatus>(["completed", "partial", "cancelled"]);
 const TERMINAL_TASK_STATUSES = new Set<BatchTaskStatus>(["completed", "error", "blocked", "cancelled"]);
 const DAILY_LIMIT_CODES = new Set(["daily_rpd_limit_exceeded", "daily_usd_limit_exceeded", "subscription_limit_exceeded"]);
@@ -137,33 +145,82 @@ function concurrencyFor(mode: BatchConcurrencyMode) {
   return 4;
 }
 
-function persistBatches() {
-  const value: StoredBatches = {
+function storedBatchesSnapshot(): StoredBatches {
+  return {
     version: 1,
     savedAt: now(),
     batches: [...batches.values()]
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .slice(0, 20)
   };
-  persistChain = persistChain.catch(() => undefined).then(() => atomicWriteJson(getBatchesPath(), value));
+}
+
+function schedulePersist(delayMs = PERSIST_DEBOUNCE_MS) {
+  persistDirty = true;
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = undefined;
+    void flushPersistBatches().catch((error) => {
+      console.error("No se pudo persistir el estado del lote:", error);
+      schedulePersist(PERSIST_RETRY_MS);
+    });
+  }, delayMs);
+}
+
+async function flushPersistBatches() {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = undefined;
+  }
+  if (!persistDirty) return persistChain;
+  const value = storedBatchesSnapshot();
+  persistDirty = false;
+  persistChain = persistChain.catch(() => undefined).then(() => {
+    persistWriteCount += 1;
+    return atomicWriteJson(getBatchesPath(), value);
+  });
+  try {
+    await persistChain;
+  } catch (error) {
+    persistDirty = true;
+    throw error;
+  }
+  if (persistDirty) schedulePersist();
   return persistChain;
+}
+
+async function checkpointBatch(batch: BatchSnapshot) {
+  try {
+    await flushPersistBatches();
+    return true;
+  } catch (error) {
+    Object.assign(batch, {
+      status: "paused" as const,
+      completedAt: undefined,
+      pauseReason: "No se pudo guardar el estado del lote. Revisa la ruta de almacenamiento y reanuda el lote.",
+      updatedAt: now()
+    });
+    console.error("El lote se ha pausado por un error de persistencia:", error);
+    schedulePersist(PERSIST_RETRY_MS);
+    return false;
+  }
 }
 
 function updateBatch(batch: BatchSnapshot, patch: Partial<BatchSnapshot>) {
   Object.assign(batch, patch, { updatedAt: now() });
-  void persistBatches();
+  schedulePersist();
 }
 
 function updateVideo(batch: BatchSnapshot, video: BatchVideoSnapshot, patch: Partial<BatchVideoSnapshot>) {
   Object.assign(video, patch);
   batch.updatedAt = now();
-  void persistBatches();
+  schedulePersist();
 }
 
 function updateTask(batch: BatchSnapshot, task: BatchTaskSnapshot, patch: Partial<BatchTaskSnapshot>) {
   Object.assign(task, patch, { updatedAt: now() });
   batch.updatedAt = now();
-  void persistBatches();
+  schedulePersist();
 }
 
 function recoverBatch(batch: BatchSnapshot) {
@@ -203,7 +260,10 @@ export async function ensureBatchServiceLoaded() {
       batches.set(batch.id, batch);
       recovered = recoverBatch(batch) || recovered;
     }
-    if (recovered) await persistBatches();
+    if (recovered) {
+      schedulePersist(0);
+      await flushPersistBatches();
+    }
   })();
   return loadPromise;
 }
@@ -263,9 +323,16 @@ function scheduleAutomaticResume(batch: BatchSnapshot, delayMs: number) {
   if (existing) clearTimeout(existing);
   const timer = setTimeout(() => {
     autoResumeTimers.delete(batch.id);
-    if (batch.status !== "paused" || !batch.resumeAt || Date.parse(batch.resumeAt) > Date.now()) return;
+    if (batch.status !== "paused" || !batch.resumeAt) return;
+    const remainingMs = Date.parse(batch.resumeAt) - Date.now();
+    if (remainingMs > 0) {
+      scheduleAutomaticResume(batch, remainingMs);
+      return;
+    }
     updateBatch(batch, { status: "running", pauseReason: undefined, resumeAt: undefined });
-    drainBatch(batch);
+    void checkpointBatch(batch).then((persisted) => {
+      if (persisted) drainBatch(batch);
+    });
   }, Math.min(Math.max(delayMs, 1_000), 2_147_000_000));
   autoResumeTimers.set(batch.id, timer);
 }
@@ -314,8 +381,7 @@ async function runTranscript(batch: BatchSnapshot, video: BatchVideoSnapshot) {
     }
   } finally {
     controllers.delete(`video:${video.id}`);
-    await persistBatches();
-    finishOrDrain(batch);
+    if (await checkpointBatch(batch)) finishOrDrain(batch);
   }
 }
 
@@ -416,10 +482,28 @@ function pauseForNanoGPT(batch: BatchSnapshot, task: BatchTaskSnapshot, error: N
     return;
   }
 
+  const rateLimitRetries = (task.rateLimitRetries || 0) + 1;
+  if (rateLimitRetries > MAX_SHORT_RATE_LIMIT_RETRIES) {
+    updateTask(batch, task, {
+      status: "error",
+      step: "Límite de reintentos alcanzado",
+      rateLimitRetries,
+      error: {
+        code: "RATE_LIMIT_RETRIES_EXHAUSTED",
+        message: `NanoGPT ha limitado esta tarea ${MAX_SHORT_RATE_LIMIT_RETRIES} veces consecutivas.`
+      }
+    });
+    if (!batch.continueOnError) {
+      updateBatch(batch, { status: "paused", pauseReason: "El lote se pausó tras agotar los reintentos por límite de NanoGPT." });
+    }
+    return;
+  }
+
   const retryDelay = Math.max(1_000, delay || Math.min(30_000, 1_000 * 2 ** Math.min(task.attempts, 5)));
   updateTask(batch, task, {
     status: "queued",
     step: `Reintentando en ${Math.ceil(retryDelay / 1000)} s`,
+    rateLimitRetries,
     notBefore: new Date(Date.now() + retryDelay).toISOString(),
     error: errorFrom(error)
   });
@@ -498,43 +582,48 @@ async function runAnalysis(batch: BatchSnapshot, task: BatchTaskSnapshot) {
     }
   } finally {
     controllers.delete(`task:${task.id}`);
-    await persistBatches();
-    finishOrDrain(batch);
+    if (await checkpointBatch(batch)) finishOrDrain(batch);
   }
 }
 
 function finalizeBatch(batch: BatchSnapshot) {
-  if (batch.status === "cancelling") {
-    updateBatch(batch, { status: "cancelled", completedAt: now(), pauseReason: undefined, resumeAt: undefined });
-  } else {
-    const hasFailures = batch.videos.some((video) => video.status === "error") || batch.tasks.some((task) => ["error", "blocked"].includes(task.status));
-    updateBatch(batch, { status: hasFailures ? "partial" : "completed", completedAt: now(), pauseReason: undefined, resumeAt: undefined });
-  }
-  releaseBatchProcessing(batch.id);
-  preparedVideos.forEach((_value, key) => {
-    if (key.startsWith(`${batch.id}:`)) preparedVideos.delete(key);
-  });
-  const drainTimer = scheduledDrains.get(batch.id);
-  if (drainTimer) clearTimeout(drainTimer);
-  scheduledDrains.delete(batch.id);
-  const resumeTimer = autoResumeTimers.get(batch.id);
-  if (resumeTimer) clearTimeout(resumeTimer);
-  autoResumeTimers.delete(batch.id);
-  reusableResultIndexes.delete(batch.id);
+  const existing = finalizingBatches.get(batch.id);
+  if (existing) return existing;
+  const finalization = (async () => {
+    if (batch.status === "cancelling") {
+      updateBatch(batch, { status: "cancelled", completedAt: now(), pauseReason: undefined, resumeAt: undefined });
+    } else {
+      const hasFailures = batch.videos.some((video) => video.status === "error") || batch.tasks.some((task) => ["error", "blocked"].includes(task.status));
+      updateBatch(batch, { status: hasFailures ? "partial" : "completed", completedAt: now(), pauseReason: undefined, resumeAt: undefined });
+    }
+    if (!(await checkpointBatch(batch))) return;
+    releaseBatchProcessing(batch.id);
+    preparedVideos.forEach((_value, key) => {
+      if (key.startsWith(`${batch.id}:`)) preparedVideos.delete(key);
+    });
+    const drainTimer = scheduledDrains.get(batch.id);
+    if (drainTimer) clearTimeout(drainTimer);
+    scheduledDrains.delete(batch.id);
+    const resumeTimer = autoResumeTimers.get(batch.id);
+    if (resumeTimer) clearTimeout(resumeTimer);
+    autoResumeTimers.delete(batch.id);
+    reusableResultIndexes.delete(batch.id);
+  })().finally(() => finalizingBatches.delete(batch.id));
+  finalizingBatches.set(batch.id, finalization);
+  return finalization;
 }
 
 function finishOrDrain(batch: BatchSnapshot) {
   const hasRunning = runningTranscriptCount(batch) > 0 || runningAnalysisCount(batch) > 0;
   if (batch.status === "cancelling") {
-    if (!hasRunning) finalizeBatch(batch);
+    if (!hasRunning) return finalizeBatch(batch);
     return;
   }
   if (batch.status !== "running") return;
   const videosDone = batch.videos.every((video) => ["ready", "error", "cancelled"].includes(video.status));
   const tasksDone = batch.tasks.every((task) => TERMINAL_TASK_STATUSES.has(task.status));
   if (videosDone && tasksDone && !hasRunning) {
-    finalizeBatch(batch);
-    return;
+    return finalizeBatch(batch);
   }
   drainBatch(batch);
 }
@@ -631,20 +720,6 @@ export async function createBatch(input: CreateBatchInput) {
   if (settings.activeProvider !== "nanogpt") {
     throw new AppError("BATCH_SUBSCRIPTION_REQUIRED", "El procesamiento por lotes solo esta disponible con NanoGPT activo.", 409);
   }
-  await assertSubscriptionReady();
-
-  const models = await listModels("nanogpt");
-  const prompts = await listPrompts();
-  const selectedModels = input.modelIds.map((id) => {
-    const model = models.find((candidate) => candidate.id === id);
-    if (!model) throw new AppError("VALIDATION_ERROR", `El modelo ${id} no esta incluido en la suscripcion activa.`, 400);
-    return model;
-  });
-  const selectedPrompts = input.promptIds.map((id) => {
-    const prompt = prompts.find((candidate) => candidate.id === id);
-    if (!prompt) throw new AppError("PROMPT_NOT_FOUND", `No se encontro el prompt ${id}.`, 404);
-    return { ...prompt };
-  });
   const uniqueVideos = new Map<string, { url: string; youtubeVideoId?: string }>();
   for (const rawUrl of input.urls) {
     const url = rawUrl.trim();
@@ -656,10 +731,24 @@ export async function createBatch(input: CreateBatchInput) {
   if (uniqueVideos.size === 0 || uniqueVideos.size > MAX_URLS) {
     throw new AppError("VALIDATION_ERROR", `Introduce entre 1 y ${MAX_URLS} videos unicos.`, 400);
   }
-  const taskCount = uniqueVideos.size * selectedModels.length * selectedPrompts.length;
-  if (taskCount === 0 || taskCount > MAX_TASKS) {
-    throw new AppError("VALIDATION_ERROR", `El lote debe contener entre 1 y ${MAX_TASKS} combinaciones.`, 400);
+  const taskCount = uniqueVideos.size * input.modelIds.length * input.promptIds.length;
+  if (taskCount === 0 || taskCount > MAX_BATCH_TASKS) {
+    throw new AppError("VALIDATION_ERROR", `El lote debe contener entre 1 y ${MAX_BATCH_TASKS} procesos en total.`, 400);
   }
+
+  await assertSubscriptionReady();
+  const models = await listNanoGPTSubscriptionModels();
+  const prompts = await listPrompts();
+  const selectedModels = input.modelIds.map((id) => {
+    const model = models.find((candidate) => candidate.id === id);
+    if (!model) throw new AppError("VALIDATION_ERROR", `El modelo ${id} no esta incluido en la suscripcion activa.`, 400);
+    return model;
+  });
+  const selectedPrompts = input.promptIds.map((id) => {
+    const prompt = prompts.find((candidate) => candidate.id === id);
+    if (!prompt) throw new AppError("PROMPT_NOT_FOUND", `No se encontro el prompt ${id}.`, 404);
+    return { ...prompt };
+  });
 
   const id = randomUUID();
   const timestamp = now();
@@ -683,6 +772,7 @@ export async function createBatch(input: CreateBatchInput) {
         status: "waiting_transcript" as const,
         step: "Esperando transcripcion",
         attempts: 0,
+        rateLimitRetries: 0,
         createdAt: timestamp,
         updatedAt: timestamp
       }))
@@ -701,10 +791,15 @@ export async function createBatch(input: CreateBatchInput) {
     startedAt: timestamp,
     updatedAt: timestamp
   };
+  const finalSettings = await readLocalSettings();
+  if (finalSettings.activeProvider !== "nanogpt") {
+    throw new AppError("BATCH_SUBSCRIPTION_REQUIRED", "NanoGPT debe seguir activo al iniciar el lote.", 409);
+  }
   acquireBatchProcessing(id);
   try {
     batches.set(id, batch);
-    await persistBatches();
+    schedulePersist(0);
+    await flushPersistBatches();
     drainBatch(batch);
     return publicBatch(batch);
   } catch (error) {
@@ -730,6 +825,7 @@ export async function pauseBatch(id: string) {
   const batch = batchOrThrow(id);
   if (batch.status !== "running") throw new AppError("BATCH_NOT_RETRYABLE", "Solo se puede pausar un lote en ejecucion.", 409);
   updateBatch(batch, { status: "paused", pauseReason: "Pausado por el usuario.", resumeAt: undefined });
+  await checkpointBatch(batch);
   return publicBatch(batch);
 }
 
@@ -758,7 +854,7 @@ export async function resumeBatch(id: string) {
     }
   }
   updateBatch(batch, { status: "running", pauseReason: undefined, resumeAt: undefined });
-  drainBatch(batch);
+  if (await checkpointBatch(batch)) drainBatch(batch);
   return publicBatch(batch);
 }
 
@@ -778,8 +874,9 @@ export async function cancelBatch(id: string) {
       updateTask(batch, task, { status: "cancelled", step: "Cancelado" });
     }
   }
-  finishOrDrain(batch);
-  await persistBatches();
+  const finalization = finishOrDrain(batch);
+  if (finalization) await finalization;
+  else await checkpointBatch(batch);
   return publicBatch(batch);
 }
 
@@ -806,11 +903,12 @@ export async function retryFailedBatchTasks(id: string) {
       status: "waiting_transcript",
       step: "Esperando transcripcion",
       error: undefined,
-      notBefore: undefined
+      notBefore: undefined,
+      rateLimitRetries: 0
     });
   }
   updateBatch(batch, { status: "running", completedAt: undefined, pauseReason: undefined, resumeAt: undefined });
-  drainBatch(batch);
+  if (await checkpointBatch(batch)) drainBatch(batch);
   return publicBatch(batch);
 }
 
@@ -827,11 +925,16 @@ export function validateBatchInput(input: CreateBatchInput) {
   if (!["conservative", "automatic", "fast"].includes(input.concurrencyMode)) {
     throw new AppError("VALIDATION_ERROR", "El modo de concurrencia no es valido.", 400);
   }
+  const taskCount = new Set(input.urls).size * new Set(input.modelIds).size * new Set(input.promptIds).size;
+  if (taskCount > MAX_BATCH_TASKS) {
+    throw new AppError("VALIDATION_ERROR", `El lote no puede superar ${MAX_BATCH_TASKS} procesos en total.`, 400);
+  }
   return input;
 }
 
 export async function resetBatchServiceForTests() {
   await persistChain.catch(() => undefined);
+  if (persistTimer) clearTimeout(persistTimer);
   for (const timer of scheduledDrains.values()) clearTimeout(timer);
   for (const timer of autoResumeTimers.values()) clearTimeout(timer);
   for (const controller of controllers.values()) controller.abort();
@@ -843,6 +946,14 @@ export async function resetBatchServiceForTests() {
   scheduledDrains.clear();
   autoResumeTimers.clear();
   reusableResultIndexes.clear();
+  finalizingBatches.clear();
   loadPromise = null;
   persistChain = Promise.resolve();
+  persistTimer = undefined;
+  persistDirty = false;
+  persistWriteCount = 0;
+}
+
+export function getBatchPersistenceWriteCountForTests() {
+  return persistWriteCount;
 }

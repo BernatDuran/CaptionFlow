@@ -460,6 +460,11 @@
   font-weight: 750;
 }
 
+.batch-workload .is-danger {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+
 .batch-error {
   display: flex;
   align-items: center;

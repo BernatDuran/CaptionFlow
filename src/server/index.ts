@@ -58,7 +58,7 @@ import {
   retryFailedBatchTasks,
   validateBatchInput
 } from "./processing/batchService";
-import { getProcessingMode } from "./processing/executionCoordinator";
+import { acquireProcessingConfigurationMutation, getProcessingMode } from "./processing/executionCoordinator";
 
 export const app = express();
 const port = Number(process.env.PORT || 8787);
@@ -88,6 +88,16 @@ const processRateLimiter = createRateLimiter({ windowMs: 60_000, max: 10 });
 
 function isProvider(value: unknown): value is ProviderId {
   return value === "openai" || value === "google" || value === "nanogpt";
+}
+
+async function withProcessingConfigurationMutation<T>(operation: () => Promise<T>) {
+  await ensureBatchServiceLoaded();
+  const release = acquireProcessingConfigurationMutation();
+  try {
+    return await operation();
+  } finally {
+    release();
+  }
 }
 
 app.get("/api/providers", async (_req, res) => {
@@ -120,11 +130,15 @@ app.get("/api/favorite-models", async (_req, res) => {
 });
 
 app.put("/api/settings/favorites", async (req, res) => {
-  res.json({ favoriteModels: await saveFavoriteModels(parseFavoriteModels(req.body?.favoriteModels)) });
+  const favoriteModels = parseFavoriteModels(req.body?.favoriteModels);
+  res.json({
+    favoriteModels: await withProcessingConfigurationMutation(() => saveFavoriteModels(favoriteModels))
+  });
 });
 
 app.put("/api/settings/active-model", async (req, res) => {
-  res.json(await activateFavoriteModel(parseActiveModelInput(req.body)));
+  const favorite = parseActiveModelInput(req.body);
+  res.json(await withProcessingConfigurationMutation(() => activateFavoriteModel(favorite)));
 });
 
 app.get("/api/prompts", async (_req, res) => {
@@ -178,35 +192,35 @@ app.get("/api/settings", async (_req, res) => {
 
 app.post("/api/settings", async (req, res) => {
   const body = parseSettingsInput(req.body);
-  await ensureBatchServiceLoaded();
-  if (getProcessingMode().mode === "batch" && body.activeProvider !== "nanogpt") {
-    throw new AppError("PROCESS_MODE_CONFLICT", "No se puede cambiar de proveedor mientras hay un lote activo.", 409);
-  }
-  const outputRootDir = body.outputRootDir;
+  const saved = await withProcessingConfigurationMutation(async () => {
+    const outputRootDir = body.outputRootDir;
 
-  if (outputRootDir) {
-    try {
-      await fs.mkdir(outputRootDir, { recursive: true });
-    } catch (err) {
-      throw new AppError("VALIDATION_ERROR", "La ruta de almacenamiento no es válida o no se tienen permisos de escritura.", 400);
+    if (outputRootDir) {
+      try {
+        await fs.mkdir(outputRootDir, { recursive: true });
+      } catch {
+        throw new AppError("VALIDATION_ERROR", "La ruta de almacenamiento no es válida o no se tienen permisos de escritura.", 400);
+      }
     }
-  }
 
-  const saved = await writeLocalSettings({
-    activeProvider: body.activeProvider,
-    selectedModels: body.selectedModels,
-    favoriteModels: body.favoriteModels,
-    minimumModelContextTokens: body.minimumModelContextTokens,
-    outputRootDir,
-    analyticsEnabled: body.analyticsEnabled
+    return writeLocalSettings({
+      activeProvider: body.activeProvider,
+      selectedModels: body.selectedModels,
+      favoriteModels: body.favoriteModels,
+      minimumModelContextTokens: body.minimumModelContextTokens,
+      outputRootDir,
+      analyticsEnabled: body.analyticsEnabled
+    });
   });
 
   res.json(saved);
 });
 
 app.post("/api/restart", async (_req, res) => {
-  reloadEnvironment();
-  const settings = await readLocalSettings();
+  const settings = await withProcessingConfigurationMutation(async () => {
+    reloadEnvironment();
+    return readLocalSettings();
+  });
 
   res.json({
     ok: true,

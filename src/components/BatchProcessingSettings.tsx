@@ -42,6 +42,7 @@ type ParsedUrls = {
 };
 
 const ACTIVE_BATCH_STATUSES = new Set(["running", "paused", "interrupted", "cancelling"]);
+export const MAX_BATCH_PROCESSES = 100;
 
 function youtubeVideoId(value: string) {
   try {
@@ -132,6 +133,7 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
 
   const parsedUrls = useMemo(() => parseBatchUrls(urlsText), [urlsText]);
   const combinations = parsedUrls.valid.length * selectedModels.size * selectedPrompts.size;
+  const exceedsProcessLimit = combinations > MAX_BATCH_PROCESSES;
   const batchIsActive = Boolean(batch && ACTIVE_BATCH_STATUSES.has(batch.status));
   const favoriteModelIds = useMemo(
     () => new Set(favoriteModels.filter((favorite) => favorite.provider === "nanogpt").map((favorite) => favorite.modelId)),
@@ -296,6 +298,7 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
     parsedUrls.invalid.length > 0 ||
     selectedModels.size === 0 ||
     selectedPrompts.size === 0 ||
+    exceedsProcessLimit ||
     !subscription?.active ||
     processingMode.mode === "manual" ||
     batchIsActive;
@@ -405,7 +408,12 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
           </section>
 
           <div className="batch-plan-footer">
-            <div className="batch-workload"><strong>{parsedUrls.valid.length} vídeos · {selectedModels.size} modelos · {selectedPrompts.size} prompts</strong><span>{combinations} documentos se pondrán en cola</span></div>
+            <div className="batch-workload">
+              <strong>{parsedUrls.valid.length} vídeos · {selectedModels.size} modelos · {selectedPrompts.size} prompts</strong>
+              <span className={exceedsProcessLimit ? "is-danger" : ""}>
+                {combinations} de {MAX_BATCH_PROCESSES} procesos máximos en cola
+              </span>
+            </div>
             <Button variant="primary" type="button" disabled={startDisabled} onClick={() => setConfirmation("start")}>
               {isActing ? <Loader2 className="spin" size={17} /> : <Play size={17} />} Iniciar procesamiento
             </Button>
@@ -457,12 +465,14 @@ type BatchMonitorProps = {
 };
 
 function BatchMonitor({ batch, expandedVideos, isActing, onToggleVideo, onPause, onResume, onRetry, onCancel, onNewBatch }: BatchMonitorProps) {
-  const progress = batch.counts.total > 0 ? Math.round((batch.counts.completed / batch.counts.total) * 100) : 0;
+  const terminal = !ACTIVE_BATCH_STATUSES.has(batch.status);
+  const resolvedTasks = batch.counts.completed + batch.counts.failed + batch.counts.cancelled;
+  const progressTasks = terminal ? resolvedTasks : batch.counts.completed;
+  const progress = batch.counts.total > 0 ? Math.round((progressTasks / batch.counts.total) * 100) : 0;
   const estimatedInputTokens = batch.videos.reduce((total, video) => {
     const taskCount = batch.tasks.filter((task) => task.videoId === video.id).length;
     return total + Math.ceil((video.transcriptCharacters || 0) / 4) * taskCount;
   }, 0);
-  const terminal = !ACTIVE_BATCH_STATUSES.has(batch.status);
   return (
     <div className="batch-monitor">
       <div className="batch-monitor-header">

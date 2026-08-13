@@ -5,6 +5,7 @@ import type { Settings } from "../src/api/types";
 export type MockApiState = {
   processMode?: "complete" | "running" | "interrupted" | "unknownLimits";
   batchCompletion?: "completed" | "partial" | "cancelled";
+  configurationLockedMode?: "manual" | "batch";
   batchModePolls: number;
   processPolls: number;
   processAllowsUnknownLimits: boolean;
@@ -157,6 +158,12 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
     }
     if (pathname === "/api/processing-mode") {
       state.batchModePolls += 1;
+      if (state.configurationLockedMode === "manual") {
+        return json(route, { mode: "manual", manualJobs: 1 });
+      }
+      if (state.configurationLockedMode === "batch") {
+        return json(route, { mode: "batch", manualJobs: 0, batchId: "batch-active" });
+      }
       if (state.batchCompletion && state.batchModePolls <= 2) {
         return json(route, { mode: "batch", manualJobs: 0, batchId: "batch-finished" });
       }

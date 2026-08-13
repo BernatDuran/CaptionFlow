@@ -51,7 +51,13 @@ async function postNanoGPTCompletion(input: GenerateTextInput) {
         include_usage: true,
         stream: false
       })
-    }, { provider: "Nano-GPT", signal: input.signal });
+    }, {
+      provider: "Nano-GPT",
+      signal: input.signal,
+      // A completion POST is not idempotent: retrying after a timeout can create
+      // a second subscription operation even when the first one succeeded.
+      maxRetries: 0
+    });
 }
 
 export async function generateNanoGPTText(input: GenerateTextInput) {

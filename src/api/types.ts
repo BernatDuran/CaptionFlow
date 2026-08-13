@@ -145,6 +145,7 @@ export type BatchTask = {
   status: BatchTaskStatus;
   step: string;
   attempts: number;
+  rateLimitRetries?: number;
   notBefore?: string;
   result?: Pick<ProcessResult, "filename" | "downloadUrl" | "pdfUrl" | "metadata">;
   error?: { code?: string; message: string };

@@ -5,7 +5,13 @@ import path from "node:path";
 import test from "node:test";
 import { AppError } from "../types";
 import { getProcessingMode, resetExecutionCoordinatorForTests } from "./executionCoordinator";
-import { cancelBatch, getCurrentBatch, resetBatchServiceForTests, validateBatchInput } from "./batchService";
+import {
+  cancelBatch,
+  getBatchPersistenceWriteCountForTests,
+  getCurrentBatch,
+  resetBatchServiceForTests,
+  validateBatchInput
+} from "./batchService";
 
 test("recovers an active batch as interrupted and keeps manual processing locked", async (context) => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "captionflow-batches-"));
@@ -25,7 +31,26 @@ test("recovers an active batch as interrupted and keeps manual processing locked
       continueOnError: true,
       reuseExistingResults: false,
       videos: [{ id: "video-1", position: 1, url: "https://youtu.be/DpP2tq74gf4", status: "transcribing", step: "Obteniendo" }],
-      tasks: [],
+      tasks: Array.from({ length: 100 }, (_, index) => ({
+        id: `task-${index}`,
+        videoId: "video-1",
+        modelId: "model-a",
+        modelLabel: "Model A",
+        modelContextTokens: 100_000,
+        prompt: {
+          id: "prompt-a",
+          name: "Prompt A",
+          description: "",
+          outputFilenamePrefix: "prompt-a",
+          temperature: 0.3,
+          content: "Prompt"
+        },
+        status: "waiting_transcript",
+        step: "Esperando",
+        attempts: 0,
+        createdAt: timestamp,
+        updatedAt: timestamp
+      })),
       createdAt: timestamp,
       startedAt: timestamp,
       updatedAt: timestamp
@@ -44,8 +69,11 @@ test("recovers an active batch as interrupted and keeps manual processing locked
   assert.equal(current.batch?.videos[0].status, "queued");
   assert.deepEqual(getProcessingMode(), { mode: "batch", manualJobs: 0, batchId: "batch-recovery" });
 
+  const writesBeforeCancel = getBatchPersistenceWriteCountForTests();
   const cancelled = await cancelBatch("batch-recovery");
   assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.counts.cancelled, 100);
+  assert.equal(getBatchPersistenceWriteCountForTests() - writesBeforeCancel, 1);
   assert.equal(getProcessingMode().mode, "idle");
 });
 
@@ -59,5 +87,20 @@ test("validates bounded batch dimensions and known concurrency modes", () => {
   assert.throws(
     () => validateBatchInput({ urls: [], modelIds: ["model-a"], promptIds: ["prompt-a"], concurrencyMode: "automatic" }),
     (error: unknown) => error instanceof AppError && error.code === "VALIDATION_ERROR"
+  );
+  assert.doesNotThrow(() => validateBatchInput({
+    urls: Array.from({ length: 20 }, (_, index) => `https://youtu.be/video-${index}`),
+    modelIds: Array.from({ length: 5 }, (_, index) => `model-${index}`),
+    promptIds: ["prompt-a"],
+    concurrencyMode: "automatic"
+  }));
+  assert.throws(
+    () => validateBatchInput({
+      urls: Array.from({ length: 20 }, (_, index) => `https://youtu.be/video-${index}`),
+      modelIds: Array.from({ length: 6 }, (_, index) => `model-${index}`),
+      promptIds: ["prompt-a"],
+      concurrencyMode: "automatic"
+    }),
+    (error: unknown) => error instanceof AppError && error.code === "VALIDATION_ERROR" && /100 procesos/.test(error.message)
   );
 });

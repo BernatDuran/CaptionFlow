@@ -235,7 +235,7 @@ export function App() {
               {activeProviderInfo ? (
                 <FavoriteModelSwitcher
                   activeProviderInfo={activeProviderInfo}
-                  disabled={isProcessing || isManualBlockedByBatch}
+                  disabled={isProcessing || processingMode.mode !== "idle"}
                   onOpenSettings={() => { setSettingsInitialTab("models"); setIsSettingsOpen(true); }}
                   onModelChanged={(model) => {
                     setActiveProviderInfo({
@@ -374,6 +374,7 @@ export function App() {
           <SettingsModal
             key={settingsInitialTab}
             initialTab={settingsInitialTab}
+            processingMode={processingMode}
             onClose={() => setIsSettingsOpen(false)}
             onPromptsChanged={loadPrompts}
             onBatchFinished={handleBatchFinished}

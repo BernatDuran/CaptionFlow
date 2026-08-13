@@ -1,6 +1,6 @@
 import { useId } from "react";
-import { AlertCircle, X } from "lucide-react";
-import type { Batch, Settings } from "../api/types";
+import { AlertCircle, LockKeyhole, X } from "lucide-react";
+import type { Batch, ProcessingMode, Settings } from "../api/types";
 import { useSettingsModal } from "../hooks/useSettingsModal";
 import { ModalShell } from "./ModalShell";
 import { PromptsSettings } from "./PromptsSettings";
@@ -19,12 +19,14 @@ type SettingsModalProps = {
   onSettingsChanged?: (settings: Settings) => void;
   onBatchFinished?: (batch: Batch) => void;
   initialTab?: SettingsTab;
+  processingMode: ProcessingMode;
 };
 
-export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, onBatchFinished, initialTab }: SettingsModalProps) {
+export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, onBatchFinished, initialTab, processingMode }: SettingsModalProps) {
   const titleId = useId();
   const settingsModal = useSettingsModal({ onSettingsChanged, initialTab });
   const visibleTabs = SETTINGS_TABS.filter((tab) => tab.id !== "batch" || settingsModal.settings?.activeProvider === "nanogpt");
+  const configurationLocked = processingMode.mode !== "idle";
 
   return (
     <ModalShell className="settings-modal" labelledBy={titleId} onClose={onClose}>
@@ -59,6 +61,12 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, on
           <DownloadsSettings />
         ) : (
           <div className="settings-scroll">
+            {configurationLocked ? (
+              <div className="settings-lock-notice" role="status">
+                <LockKeyhole size={18} />
+                <span>La configuración de procesamiento está bloqueada hasta que termine la ejecución {processingMode.mode === "batch" ? "masiva" : "manual"}.</span>
+              </div>
+            ) : null}
             {settingsModal.isLoadingSettings ? (
               <div className="settings-loading">Cargando configuración...</div>
             ) : settingsModal.settings ? (
@@ -67,12 +75,14 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, on
                   <GeneralSettingsTab
                     analyticsEnabled={Boolean(settingsModal.settings.analyticsEnabled)}
                     isRestarting={settingsModal.isRestarting}
+                    disabled={configurationLocked}
                     onAnalyticsToggle={settingsModal.handleAnalyticsToggle}
                     onRestart={() => void settingsModal.handleRestart()}
                   />
                 ) : settingsModal.activeTab === "storage" ? (
                   <StorageSettingsTab
                     outputRootDir={settingsModal.settings.outputRootDir || ""}
+                    disabled={configurationLocked}
                     onChange={(outputRootDir) => settingsModal.updateSettings({ outputRootDir })}
                   />
                 ) : (
@@ -83,6 +93,7 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, on
                     favoriteNotice={settingsModal.favoriteNotice}
                     isSavingFavorite={settingsModal.isSavingFavorite}
                     isLoadingModels={settingsModal.isLoadingModels}
+                    disabled={configurationLocked}
                     providers={settingsModal.providers}
                     settings={settingsModal.settings}
                     onActiveProviderChange={settingsModal.setActiveProvider}
@@ -102,7 +113,7 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, on
             ) : null}
 
             <SettingsFooter
-              canSave={Boolean(settingsModal.settings)}
+              canSave={Boolean(settingsModal.settings) && !configurationLocked}
               restarted={settingsModal.restarted}
               saved={settingsModal.saved}
               onClose={onClose}

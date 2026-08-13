@@ -21,7 +21,7 @@ Object.defineProperty(dom.window, "requestAnimationFrame", {
   value: (callback: FrameRequestCallback) => setTimeout(callback, 0)
 });
 
-const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 
 test.afterEach(() => cleanup());
 
@@ -104,4 +104,46 @@ test("announces a finished batch with its exact document state", () => {
   assert.ok(screen.getByText("8", { selector: "strong" }));
   assert.ok(screen.getByText("2", { selector: "strong" }));
   assert.ok(screen.getByRole("button", { name: "Ver detalles" }));
+});
+
+test("disables batch launch when the selection exceeds 100 queued processes", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url === "/api/prompts") {
+      return Response.json({ prompts: [{ id: "prompt-a", name: "Prompt A", description: "", outputFilenamePrefix: "prompt", temperature: 0.2, content: "Prompt" }] });
+    }
+    if (url === "/api/batches/subscription") {
+      return Response.json({ available: true, active: true, daily: { remaining: 200 } });
+    }
+    if (url === "/api/batches/current") {
+      return Response.json({ processingMode: { mode: "idle", manualJobs: 0 }, batch: null });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  const models = Array.from({ length: 6 }, (_, index) => ({
+    id: `model-${index}`,
+    label: `Modelo ${index}`,
+    contextTokens: 128_000
+  }));
+  try {
+    render(
+      <BatchProcessingSettings
+        models={models}
+        favoriteModels={models.map((model) => ({ provider: "nanogpt" as const, modelId: model.id }))}
+        selectedModel={models[0].id}
+        isLoadingModels={false}
+      />
+    );
+
+    const urls = Array.from({ length: 20 }, (_, index) => `https://youtu.be/video${String(index).padStart(6, "0")}`).join("\n");
+    const textarea = await screen.findByRole("textbox", { name: "URLs de YouTube para el lote" });
+    fireEvent.change(textarea, { target: { value: urls } });
+
+    await waitFor(() => assert.ok(screen.getByText("120 de 100 procesos máximos en cola")));
+    assert.equal((screen.getByRole("button", { name: "Iniciar procesamiento" }) as HTMLButtonElement).disabled, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

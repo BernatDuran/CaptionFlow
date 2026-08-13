@@ -22,6 +22,20 @@ test("notifica la finalización del lote e informa de los documentos con error",
   await expect(dialog.getByText("2", { exact: true })).toBeVisible();
 });
 
+test("bloquea la configuración de procesamiento mientras hay una ejecución activa", async ({ page }) => {
+  await installMockApi(page, { configurationLockedMode: "manual" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Abrir configuracion" }).click();
+
+  const dialog = page.getByRole("dialog", { name: "Configuración" });
+  await expect(dialog.getByText(/configuración de procesamiento está bloqueada.*manual/i)).toBeVisible();
+  await expect(dialog.getByLabel("Proveedor de IA")).toBeDisabled();
+
+  await dialog.getByRole("tab", { name: "Almacenamiento" }).click();
+  await expect(dialog.getByLabel("Ruta raíz de almacenamiento")).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Guardar" })).toBeDisabled();
+});
+
 test("cancela realmente un proceso largo", async ({ page }) => {
   const state = await installMockApi(page, { processMode: "running" });
   await page.goto("/");

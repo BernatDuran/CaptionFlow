@@ -51,3 +51,25 @@ test("preserves NanoGPT rate-limit details for the batch scheduler", async () =>
     else process.env.NANOGPT_API_KEY = previousKey;
   }
 });
+
+test("does not retry a non-idempotent completion POST automatically", async () => {
+  const originalFetch = globalThis.fetch;
+  const previousKey = process.env.NANOGPT_API_KEY;
+  process.env.NANOGPT_API_KEY = "test-key";
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return Response.json({ error: { message: "Temporary provider failure" } }, { status: 503 });
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      generateNanoGPTText({ provider: "nanogpt", model: "model-a", prompt: "texto", temperature: 0.3 }),
+      (error: unknown) => error instanceof NanoGPTApiError && error.providerStatus === 503
+    );
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousKey === undefined) delete process.env.NANOGPT_API_KEY;
+    else process.env.NANOGPT_API_KEY = previousKey;
+  }
+});
