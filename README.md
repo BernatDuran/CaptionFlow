@@ -13,6 +13,7 @@ No necesita una base de datos ni un servicio remoto propio: el historial, las tr
 - Genera documentos Markdown con prompts editables y un prompt puntual opcional.
 - Permite escoger proveedor y modelo, filtrar por contexto mínimo y guardar hasta diez modelos favoritos para alternar rápidamente.
 - Mantiene un historial agrupado por vídeo, con búsqueda, filtros, ordenación, exportación y eliminación en cascada de vídeo, ejecuciones y diagramas.
+- Incluye procesamiento por lotes con NanoGPT Subscription para combinar hasta 20 vídeos, 10 modelos y varios prompts con cola persistente.
 - Muestra el resultado, el prompt, la transcripción, los metadatos, los tokens y los tiempos de cada ejecución.
 - Exporta Markdown y PDF, con preajustes de PDF Compacto y Moderno.
 - Genera y visualiza diagramas Mermaid a partir de documentos existentes.
@@ -99,6 +100,9 @@ CAPTIONFLOW_LOG_MAX_BYTES=5242880
 
 # Ruta opcional para persistir trabajos en curso.
 # CAPTIONFLOW_PROCESS_JOBS_PATH=C:\ruta\process-jobs.json
+
+# Ruta opcional para persistir lotes y recuperarlos tras un reinicio.
+# CAPTIONFLOW_BATCH_JOBS_PATH=C:\ruta\batch-jobs.json
 ```
 
 Desde **Configuración** puedes cambiar proveedor, modelo, contexto mínimo, modelos favoritos, prompts, ruta de almacenamiento y la activación de analítica. El backend consulta los catálogos remotos de modelos; si un proveedor no está disponible, muestra un catálogo local de respaldo.
@@ -111,6 +115,12 @@ Desde **Configuración** puedes cambiar proveedor, modelo, contexto mínimo, mod
 4. Abre el resultado para leerlo, copiarlo, descargarlo o consultar el prompt y la transcripción.
 5. Usa **Historial** para recuperar ejecuciones, reutilizar una URL, filtrar resultados, generar diagramas o eliminar datos locales.
 6. Activa **Analítica de datos** desde Configuración para explorar los agregados locales.
+
+### Procesamiento por lotes con NanoGPT
+
+Cuando NanoGPT es el proveedor activo, la pestaña **Configuración → Procesamiento por lotes** permite pegar hasta 20 URL y seleccionar modelos de la suscripción y prompts. CaptionFlow obtiene cada transcripción completa una sola vez mediante `yt-dlp`, la reutiliza en todas las combinaciones y bloquea las tareas que no caben en el contexto del modelo; no utiliza una API externa de transcripción ni recorta el texto.
+
+La cola admite pausa, reanudación, cancelación y reintento de errores, limita la concurrencia por modelo y se recupera como interrumpida después de reiniciar el servidor. El procesamiento manual y el procesamiento por lotes se excluyen mutuamente para evitar ejecuciones incompatibles.
 
 ## Almacenamiento local
 
@@ -212,7 +222,7 @@ La interfaz usa una API local bajo `/api`. Los grupos principales son:
 
 - Configuración y modelos: `/providers`, `/models`, `/settings`, `/favorite-models`.
 - Prompts: `/prompts` y `/diagram-prompts`.
-- Procesamiento: `/process` y `/process/:jobId`.
+- Procesamiento: `/process`, `/process/:jobId`, `/processing-mode` y `/batches`.
 - Historial y resultados: `/history`, `/results/:filename`, `/download/:filename`, `/pdf/:filename`.
 - Diagramas: `/diagram`, `/diagram-jobs/:jobId`, `/diagram/:filename`.
 - Analítica: `/analytics/settings`, `/analytics/dataset`, `/analytics/dashboards`.

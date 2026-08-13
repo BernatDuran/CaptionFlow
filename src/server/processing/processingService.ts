@@ -5,9 +5,23 @@ import { listModels } from "../config/modelService";
 import { calculateUsageTotals, saveCanonicalTranscript, saveResultRecord, timestampForFilename } from "../files/fileService";
 import { getPromptById } from "../prompts/promptService";
 import { assertValidYoutubeUrl, getYoutubeTranscript } from "../youtube/transcriptService";
-import { AppError, type GenerateTextResult, type OperationRun, type ProviderId } from "../types";
+import {
+  AppError,
+  type GenerateTextResult,
+  type OperationRun,
+  type PromptDefinition,
+  type ProviderId,
+  type VideoTranscript
+} from "../types";
 
 export type ProgressReporter = (step: string, detail?: string) => void;
+
+export type PreparedVideo = {
+  video: VideoTranscript;
+  transcriptWords: number;
+  transcriptRef: string;
+  transcriptHash: string;
+};
 
 function buildFinalPrompt(input: {
   instruction: string;
@@ -33,6 +47,25 @@ ${input.transcript}
 
 function countWords(text: string) {
   return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function buildTranscriptDocument(video: VideoTranscript, transcriptWords: number) {
+  return `# Transcripcion
+
+- Titulo: ${video.title || "Sin titulo disponible"}
+- URL: ${video.url}
+- ID video: ${video.videoId || "desconocido"}
+- Canal: ${video.channelName || "desconocido"}
+- Duracion: ${video.durationText || (video.durationSeconds ? `${video.durationSeconds}s` : "desconocida")}
+- Fecha de publicacion: ${video.uploadDate || "desconocida"}
+- Fuente: ${video.source}
+- Idioma: ${video.language || "desconocido"}
+- Palabras transcripcion: ${transcriptWords}
+
+---
+
+${video.transcript}
+`;
 }
 
 const CHARS_PER_TOKEN_ESTIMATE = 4;
@@ -94,38 +127,52 @@ function createAiRun(input: {
   };
 }
 
-export async function processVideo(input: {
+async function resolveModelContextTokens(provider: ProviderId, model: string, knownLimit?: number | null) {
+  if (knownLimit !== undefined) return getModelContextTokens(provider, model, knownLimit);
+  const selectedModelLimits = (await listModels(provider)).find((listedModel) => listedModel.id === model)?.limits;
+  return getModelContextTokens(provider, model, selectedModelLimits?.maxInputTokens);
+}
+
+export async function prepareVideoForProcessing(input: {
   youtubeUrl: string;
-  promptId: string;
-  customPromptContent?: string;
-  allowUnknownLimits?: boolean;
   onProgress?: ProgressReporter;
   signal?: AbortSignal;
-}) {
+}): Promise<PreparedVideo> {
   input.onProgress?.("Validando URL (1/6)");
   assertValidYoutubeUrl(input.youtubeUrl);
-  const { provider, model } = await getActiveProviderAndModel();
-  assertApiKey(provider);
-  const prompt = await getPromptById(input.promptId);
-  if (input.customPromptContent) {
-    prompt.content = input.customPromptContent;
-    prompt.name = "Prompt personalizado";
-    prompt.id = "custom";
-  }
-
   input.onProgress?.("Obteniendo subtitulos (2/6)");
   const video = await getYoutubeTranscript(input.youtubeUrl, input.signal);
-  const processedAt = new Date().toISOString();
   const transcriptWords = countWords(video.transcript);
-
+  const canonical = await saveCanonicalTranscript(
+    video.videoId,
+    video.url,
+    video.language,
+    video.source,
+    buildTranscriptDocument(video, transcriptWords)
+  );
   input.onProgress?.(
     video.cached ? "Transcripcion recuperada de cache (2/6)" : "Transcripcion obtenida (2/6)",
     video.language ? `Idioma: ${video.language}` : undefined
   );
+  return { video, transcriptWords, ...canonical };
+}
 
+export async function processPreparedVideo(input: {
+  prepared: PreparedVideo;
+  provider: ProviderId;
+  model: string;
+  prompt: PromptDefinition;
+  modelContextTokens?: number | null;
+  allowUnknownLimits?: boolean;
+  resultKey?: string;
+  onProgress?: ProgressReporter;
+  signal?: AbortSignal;
+}) {
+  const { prepared, provider, model, prompt } = input;
+  const { video, transcriptWords } = prepared;
+  assertApiKey(provider);
   const settings = await readLocalSettings();
-  const selectedModelLimits = (await listModels(provider)).find((listedModel) => listedModel.id === model)?.limits;
-  const modelContextTokensUsed = getModelContextTokens(provider, model, selectedModelLimits?.maxInputTokens);
+  const modelContextTokensUsed = await resolveModelContextTokens(provider, model, input.modelContextTokens);
 
   if (
     modelContextTokensUsed &&
@@ -139,24 +186,8 @@ export async function processVideo(input: {
     );
   }
 
-  const baseName = `${prompt.outputFilenamePrefix}-${timestampForFilename(new Date())}`;
-  const transcriptHeader = `# Transcripcion
-
-- Titulo: ${video.title || "Sin titulo disponible"}
-- URL: ${video.url}
-- ID video: ${video.videoId || "desconocido"}
-- Canal: ${video.channelName || "desconocido"}
-- Duracion: ${video.durationText || (video.durationSeconds ? `${video.durationSeconds}s` : "desconocida")}
-- Fecha de publicacion: ${video.uploadDate || "desconocida"}
-- Fuente: ${video.source}
-- Idioma: ${video.language || "desconocido"}
-- Palabras transcripcion: ${transcriptWords}
-
----
-
-${video.transcript}
-`;
-
+  const processedAt = new Date().toISOString();
+  const baseName = `${prompt.outputFilenamePrefix}-${timestampForFilename(new Date())}${input.resultKey ? `-${input.resultKey}` : ""}`;
   input.onProgress?.("Preparando prompt (3/6)");
   const finalPrompt = buildFinalPrompt({
     instruction: prompt.content,
@@ -170,7 +201,6 @@ ${video.transcript}
     modelContextTokens: modelContextTokensUsed,
     allowUnknownLimits: input.allowUnknownLimits
   });
-  const canonical = await saveCanonicalTranscript(video.videoId, video.url, video.language, video.source, transcriptHeader);
 
   input.onProgress?.("Generando documento (4/6)");
 
@@ -200,9 +230,10 @@ ${video.transcript}
     promptId: prompt.id,
     promptName: prompt.name,
     promptContent: prompt.content,
+    promptTemperature: prompt.temperature,
     resultFilename: "",
-    transcriptRef: canonical.transcriptRef,
-    transcriptHash: canonical.transcriptHash,
+    transcriptRef: prepared.transcriptRef,
+    transcriptHash: prepared.transcriptHash,
     processedAt,
     title: video.title,
     videoTitle: video.title,
@@ -241,13 +272,41 @@ ${video.transcript}
       transcriptLanguage: video.language,
       transcriptWords,
       outputWords,
-      transcriptRef: canonical.transcriptRef,
+      transcriptRef: prepared.transcriptRef,
       transcriptSource: video.source,
       transcriptCached: Boolean(video.cached),
       modelContextTokensUsed,
       usageTotals
     }
   };
+}
+
+export async function processVideo(input: {
+  youtubeUrl: string;
+  promptId: string;
+  customPromptContent?: string;
+  allowUnknownLimits?: boolean;
+  onProgress?: ProgressReporter;
+  signal?: AbortSignal;
+}) {
+  const { provider, model } = await getActiveProviderAndModel();
+  assertApiKey(provider);
+  const prompt = await getPromptById(input.promptId);
+  if (input.customPromptContent) {
+    prompt.content = input.customPromptContent;
+    prompt.name = "Prompt personalizado";
+    prompt.id = "custom";
+  }
+  const prepared = await prepareVideoForProcessing(input);
+  return processPreparedVideo({
+    prepared,
+    provider,
+    model,
+    prompt,
+    allowUnknownLimits: input.allowUnknownLimits,
+    onProgress: input.onProgress,
+    signal: input.signal
+  });
 }
 
 export type ProcessVideoResult = Awaited<ReturnType<typeof processVideo>>;

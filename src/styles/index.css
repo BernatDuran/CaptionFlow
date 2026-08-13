@@ -13,6 +13,7 @@
 @import "./settings.css";
 @import "./settings-prompts.css";
 @import "./settings-downloads.css";
+@import "./settings-batches.css";
 @import "./analytics.css";
 @import "./analytics-charts.css";
 @import "./feature-loading.css";

@@ -1,4 +1,5 @@
 import { AppError, type FavoriteModel, type LocalSettings, type PromptDefinition, type ProviderId } from "./types";
+import type { BatchConcurrencyMode, CreateBatchInput } from "./processing/batchService";
 
 export const MAX_FAVORITE_MODELS = 10;
 
@@ -78,6 +79,35 @@ export function parseProcessInput(value: unknown) {
     customPromptContent: string(body.customPromptContent, "el prompt personalizado", { max: 100_000 }),
     allowUnknownLimits: boolean(body.allowUnknownLimits, "allowUnknownLimits"),
     ...(clientRequestId ? { clientRequestId } : {})
+  };
+}
+
+function stringList(value: unknown, label: string, options: { maxItems: number; maxLength: number }) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > options.maxItems) invalid(`${label} no es valida.`);
+  const seen = new Set<string>();
+  const values: string[] = [];
+  for (const item of value) {
+    const parsed = string(item, label, { max: options.maxLength, required: true }) as string;
+    if (seen.has(parsed)) continue;
+    seen.add(parsed);
+    values.push(parsed);
+  }
+  return values;
+}
+
+export function parseBatchInput(value: unknown): CreateBatchInput {
+  const body = object(value);
+  const concurrencyMode = string(body.concurrencyMode, "el modo de concurrencia", { max: 20, required: true });
+  if (concurrencyMode !== "conservative" && concurrencyMode !== "automatic" && concurrencyMode !== "fast") {
+    invalid("El modo de concurrencia no es valido.");
+  }
+  return {
+    urls: stringList(body.urls, "La lista de URLs", { maxItems: 20, maxLength: 2048 }),
+    modelIds: stringList(body.modelIds, "La lista de modelos", { maxItems: 10, maxLength: 160 }),
+    promptIds: stringList(body.promptIds, "La lista de prompts", { maxItems: 20, maxLength: 120 }),
+    concurrencyMode: concurrencyMode as BatchConcurrencyMode,
+    continueOnError: boolean(body.continueOnError, "continueOnError") ?? true,
+    reuseExistingResults: boolean(body.reuseExistingResults, "reuseExistingResults") ?? false
   };
 }
 

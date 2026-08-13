@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BarChart3, Loader2, Moon, Settings, Sun } from "lucide-react";
 import { apiFetch } from "./api/client";
-import type { ProcessResult } from "./api/types";
+import type { ProcessingMode, ProcessResult } from "./api/types";
 import { ProcessingStatus } from "./components/ProcessingStatus";
 import { PromptSelector } from "./components/PromptSelector";
 import { HistoryPanel } from "./components/HistoryPanel";
@@ -20,6 +20,7 @@ import { useProviderSummary } from "./hooks/useProviderSummary";
 import { useTextDocumentModal } from "./hooks/useTextDocumentModal";
 import { useTheme } from "./hooks/useTheme";
 import { formatModelDisplayId, formatTokenLimitSummary } from "./utils/formatters";
+import type { SettingsTab } from "./components/settings/constants";
 
 const AnalyticsDashboard = lazy(() =>
   import("./components/AnalyticsDashboard").then((module) => ({ default: module.AnalyticsDashboard }))
@@ -37,7 +38,9 @@ function LazyFeatureFallback() {
 export function App() {
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("models");
   const [activeView, setActiveView] = useState<"main" | "analytics">("main");
+  const [processingMode, setProcessingMode] = useState<ProcessingMode>({ mode: "idle", manualJobs: 0 });
   const youtubeInputRef = useRef<HTMLInputElement>(null);
   const { theme, toggleTheme } = useTheme();
 
@@ -81,9 +84,24 @@ export function App() {
     }
   }, [activeView, isAnalyticsEnabled]);
 
+  useEffect(() => {
+    let mounted = true;
+    const refresh = () => apiFetch<ProcessingMode>("/api/processing-mode", { timeoutMs: 10_000 })
+      .then((mode) => { if (mounted) setProcessingMode(mode); })
+      .catch(() => undefined);
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 1_500);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const isManualBlockedByBatch = processingMode.mode === "batch";
+
   const canProcess = useMemo(
-    () => youtubeUrl.trim().length > 0 && Boolean(selectedPrompt) && !isProcessing && !isLoadingPrompts,
-    [isLoadingPrompts, isProcessing, selectedPrompt, youtubeUrl]
+    () => youtubeUrl.trim().length > 0 && Boolean(selectedPrompt) && !isProcessing && !isLoadingPrompts && !isManualBlockedByBatch,
+    [isLoadingPrompts, isManualBlockedByBatch, isProcessing, selectedPrompt, youtubeUrl]
   );
 
   const visibleErrors = [
@@ -149,7 +167,7 @@ export function App() {
               <BarChart3 size={20} />
             </IconButton>
           ) : null}
-          <IconButton type="button" aria-label="Abrir configuracion" onClick={() => setIsSettingsOpen(true)}>
+          <IconButton type="button" aria-label="Abrir configuracion" onClick={() => { setSettingsInitialTab("models"); setIsSettingsOpen(true); }}>
             <Settings size={20} />
           </IconButton>
           </>
@@ -179,13 +197,13 @@ export function App() {
                 value={youtubeUrl}
                 onChange={(event) => setYoutubeUrl(event.target.value)}
                 placeholder="https://www.youtube.com/watch?v=..."
-                disabled={isProcessing}
+                disabled={isProcessing || isManualBlockedByBatch}
               />
               {activeProviderInfo ? (
                 <FavoriteModelSwitcher
                   activeProviderInfo={activeProviderInfo}
-                  disabled={isProcessing}
-                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  disabled={isProcessing || isManualBlockedByBatch}
+                  onOpenSettings={() => { setSettingsInitialTab("models"); setIsSettingsOpen(true); }}
                   onModelChanged={(model) => {
                     setActiveProviderInfo({
                       providerId: model.provider,
@@ -204,16 +222,23 @@ export function App() {
               prompts={prompts}
               value={selectedPrompt}
               onChange={handlePromptChange}
-              disabled={isProcessing || isLoadingPrompts}
+              disabled={isProcessing || isLoadingPrompts || isManualBlockedByBatch}
               isCustomizing={customPrompt.isCustomPromptEnabled}
               onToggleCustomizing={customPrompt.handleToggleCustomPrompt}
             />
 
             <Button variant="primary" type="submit" disabled={!canProcess}>
               {isProcessing ? <Loader2 className="spin" size={18} /> : null}
-              Procesar
+              {isManualBlockedByBatch ? "Lote en curso" : "Procesar"}
             </Button>
           </form>
+
+          {isManualBlockedByBatch ? (
+            <div className="manual-processing-blocked" role="status">
+              Hay un procesamiento por lotes activo. El procesamiento manual volverá a estar disponible cuando finalice o se cancele.
+              <button type="button" onClick={() => { setSettingsInitialTab("batch"); setIsSettingsOpen(true); }}>Ver lote</button>
+            </div>
+          ) : null}
 
           <ProcessingStatus
             status={status}
@@ -304,6 +329,7 @@ export function App() {
       {isSettingsOpen ? (
         <Suspense fallback={<LazyFeatureFallback />}>
           <SettingsModal
+            initialTab={settingsInitialTab}
             onClose={() => setIsSettingsOpen(false)}
             onPromptsChanged={loadPrompts}
             onSettingsChanged={(settings) => {

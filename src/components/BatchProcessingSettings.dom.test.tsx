@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { JSDOM } from "jsdom";
+import { BatchProcessingSettings } from "./BatchProcessingSettings";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
+Object.assign(globalThis, {
+  window: dom.window,
+  document: dom.window.document,
+  HTMLElement: dom.window.HTMLElement,
+  Node: dom.window.Node,
+  MutationObserver: dom.window.MutationObserver,
+  getComputedStyle: dom.window.getComputedStyle,
+  requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(callback, 0)
+});
+Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
+
+const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
+
+test.afterEach(() => cleanup());
+
+test("renders an active batch monitor with per-video task progress", async () => {
+  const originalFetch = globalThis.fetch;
+  const timestamp = "2026-08-13T12:00:00.000Z";
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    if (url === "/api/prompts") {
+      return Response.json({ prompts: [{ id: "prompt-a", name: "Resumen ejecutivo", description: "", outputFilenamePrefix: "resumen", temperature: 0.2, content: "Resume" }] });
+    }
+    if (url === "/api/batches/subscription") {
+      return Response.json({ available: true, active: true, daily: { remaining: 42 } });
+    }
+    if (url === "/api/batches/current") {
+      return Response.json({
+        processingMode: { mode: "batch", manualJobs: 0, batchId: "batch-1" },
+        batch: {
+          id: "batch-1",
+          status: "running",
+          concurrencyMode: "automatic",
+          maxConcurrentAnalyses: 4,
+          continueOnError: true,
+          reuseExistingResults: false,
+          videos: [{
+            id: "video-1",
+            position: 1,
+            url: "https://youtu.be/DpP2tq74gf4",
+            title: "Vídeo de prueba",
+            status: "ready",
+            step: "Transcripción local obtenida",
+            transcriptWords: 1_200,
+            transcriptCharacters: 6_000
+          }],
+          tasks: [
+            { id: "task-1", videoId: "video-1", modelId: "model-a", modelLabel: "Modelo A", modelContextTokens: 128_000, promptId: "prompt-a", promptName: "Resumen ejecutivo", status: "completed", step: "Completado", attempts: 1, createdAt: timestamp, updatedAt: timestamp },
+            { id: "task-2", videoId: "video-1", modelId: "model-b", modelLabel: "Modelo B", modelContextTokens: 128_000, promptId: "prompt-a", promptName: "Resumen ejecutivo", status: "running", step: "Generando documento", attempts: 1, createdAt: timestamp, updatedAt: timestamp }
+          ],
+          counts: { videos: 1, videosReady: 1, total: 2, completed: 1, running: 1, queued: 0, failed: 0, cancelled: 0 },
+          createdAt: timestamp,
+          startedAt: timestamp,
+          updatedAt: timestamp
+        }
+      });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  try {
+    render(
+      <BatchProcessingSettings
+        models={[{ id: "model-a", label: "Modelo A", contextTokens: 128_000 }]}
+        favoriteModels={[{ provider: "nanogpt", modelId: "model-a" }]}
+        selectedModel="model-a"
+        isLoadingModels={false}
+      />
+    );
+
+    await waitFor(() => assert.ok(screen.getByRole("heading", { name: "1 de 2 documentos completados" })));
+    assert.ok(screen.getByRole("button", { name: "Pausar" }));
+    assert.ok(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => assert.ok(screen.getByText("Modelo A")));
+    assert.ok(screen.getByText("Modelo B"));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

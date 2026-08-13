@@ -100,6 +100,96 @@ export type ProcessJobResponse = {
   };
 };
 
+export type ProcessingMode = {
+  mode: "idle" | "manual" | "batch";
+  manualJobs: number;
+  batchId?: string;
+};
+
+export type BatchConcurrencyMode = "conservative" | "automatic" | "fast";
+export type BatchStatus = "running" | "paused" | "interrupted" | "cancelling" | "completed" | "partial" | "cancelled";
+export type BatchVideoStatus = "queued" | "transcribing" | "ready" | "error" | "cancelled";
+export type BatchTaskStatus =
+  | "waiting_transcript"
+  | "queued"
+  | "running"
+  | "completed"
+  | "error"
+  | "blocked"
+  | "cancelled"
+  | "interrupted";
+
+export type BatchVideo = {
+  id: string;
+  position: number;
+  url: string;
+  youtubeVideoId?: string;
+  status: BatchVideoStatus;
+  step: string;
+  title?: string;
+  language?: string;
+  transcriptWords?: number;
+  transcriptCharacters?: number;
+  cached?: boolean;
+  error?: { code?: string; message: string };
+};
+
+export type BatchTask = {
+  id: string;
+  videoId: string;
+  modelId: string;
+  modelLabel: string;
+  modelContextTokens: number | null;
+  promptId: string;
+  promptName: string;
+  status: BatchTaskStatus;
+  step: string;
+  attempts: number;
+  notBefore?: string;
+  result?: Pick<ProcessResult, "filename" | "downloadUrl" | "pdfUrl" | "metadata">;
+  error?: { code?: string; message: string };
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type BatchCounts = {
+  videos: number;
+  videosReady: number;
+  total: number;
+  completed: number;
+  running: number;
+  queued: number;
+  failed: number;
+  cancelled: number;
+};
+
+export type Batch = {
+  id: string;
+  status: BatchStatus;
+  concurrencyMode: BatchConcurrencyMode;
+  maxConcurrentAnalyses: number;
+  continueOnError: boolean;
+  reuseExistingResults: boolean;
+  videos: BatchVideo[];
+  tasks: BatchTask[];
+  counts: BatchCounts;
+  pauseReason?: string;
+  resumeAt?: string;
+  createdAt: string;
+  startedAt: string;
+  updatedAt: string;
+  completedAt?: string;
+};
+
+export type NanoGPTSubscriptionStatus = {
+  available: boolean;
+  active: boolean;
+  reason?: string;
+  state?: string;
+  daily?: { used?: number; remaining?: number; percentUsed?: number; resetAt?: number };
+  monthly?: { used?: number; remaining?: number; percentUsed?: number; resetAt?: number };
+};
+
 export type HistoryRun = {
   operation: string;
   provider: string | null;

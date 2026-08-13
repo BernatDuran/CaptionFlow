@@ -1,0 +1,769 @@
+.settings-modal:has(#batch-panel) {
+  width: min(1280px, 96vw);
+  height: min(860px, 94vh);
+}
+
+.manual-processing-blocked {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: -6px;
+  color: var(--color-warning);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: center;
+}
+
+.manual-processing-blocked button {
+  border: 0;
+  padding: 0;
+  color: var(--color-primary-strong);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.batch-settings {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px;
+}
+
+.batch-loading {
+  min-height: 300px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: var(--color-text-muted);
+  font-size: 14px;
+}
+
+.batch-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 0.42fr);
+  align-items: center;
+  gap: 18px;
+}
+
+.batch-heading h3,
+.batch-monitor-header h3 {
+  margin: 3px 0 0;
+  color: var(--color-text-strong);
+  font-size: 19px;
+}
+
+.batch-heading p,
+.batch-monitor-header p {
+  margin: 5px 0 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.batch-eyebrow {
+  color: var(--color-primary-strong);
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.batch-subscription {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 10px 12px;
+  border: 1px solid;
+  border-radius: 9px;
+}
+
+.batch-subscription.is-ready {
+  color: var(--color-success);
+  border-color: var(--color-success-border);
+  background: var(--color-success-bg);
+}
+
+.batch-subscription.is-error {
+  color: var(--color-warning);
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-bg);
+}
+
+.batch-subscription div,
+.batch-mode-notice div,
+.batch-fixed-rules span,
+.batch-checkbox-option span,
+.batch-pause-reason span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.batch-subscription strong,
+.batch-mode-notice strong,
+.batch-fixed-rules strong,
+.batch-checkbox-option strong {
+  color: inherit;
+  font-size: 12px;
+}
+
+.batch-subscription span,
+.batch-mode-notice span,
+.batch-fixed-rules small,
+.batch-checkbox-option small {
+  overflow: hidden;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+
+.batch-subscription button {
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.batch-subscription button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.batch-mode-notice,
+.batch-pause-reason {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 8px;
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+}
+
+.batch-planner,
+.batch-monitor {
+  min-height: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.batch-step {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface-subtle);
+}
+
+.batch-step-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.batch-step-title > span {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 7px;
+  color: var(--color-primary-strong);
+  background: var(--color-primary-subtle);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.batch-step-title > div {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.batch-step-title strong {
+  color: var(--color-text-strong);
+  font-size: 13px;
+}
+
+.batch-step-title small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.batch-urls-step textarea {
+  width: 100%;
+  min-height: 90px;
+  resize: vertical;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  padding: 9px 11px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.batch-urls-step textarea:focus {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 4px var(--color-focus-ring);
+}
+
+.batch-url-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.batch-url-summary span {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.batch-url-summary .is-danger {
+  color: var(--color-danger);
+  background: var(--color-danger-bg);
+}
+
+.batch-selection-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.batch-check-list {
+  max-height: 168px;
+  display: grid;
+  gap: 3px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.batch-model-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+}
+
+.batch-model-filter input {
+  width: 100%;
+  height: 34px;
+  min-width: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  padding: 0 9px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 11px;
+}
+
+.batch-model-filter button {
+  height: 34px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  padding: 0 9px;
+  color: var(--color-primary-strong);
+  background: var(--color-primary-subtle);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.batch-model-empty {
+  padding: 16px 8px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  text-align: center;
+}
+
+.batch-check-list label {
+  min-width: 0;
+  min-height: 37px;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.batch-check-list label:hover {
+  background: var(--color-surface-hover);
+}
+
+.batch-check-list input,
+.batch-checkbox-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+
+.batch-check-list label > span {
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.batch-check-list strong,
+.batch-check-list small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-check-list strong {
+  color: var(--color-text-strong);
+  font-size: 12px;
+}
+
+.batch-check-list small {
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+
+.batch-check-list em {
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--color-primary-strong);
+  background: var(--color-primary-subtle);
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 750;
+}
+
+.batch-list-actions {
+  display: flex;
+  gap: 10px;
+  padding-top: 7px;
+  border-top: 1px solid var(--color-border-soft);
+}
+
+.batch-list-actions button {
+  border: 0;
+  padding: 0;
+  color: var(--color-primary-strong);
+  background: transparent;
+  font-size: 10px;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.batch-execution-step {
+  grid-template-columns: minmax(260px, 0.55fr) minmax(0, 1fr);
+  align-items: center;
+}
+
+.batch-execution-options {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(150px, 0.7fr) repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 10px;
+}
+
+.batch-execution-options > * {
+  min-width: 0;
+}
+
+.batch-execution-options > label:first-child {
+  display: grid;
+  gap: 4px;
+  color: var(--color-text-label);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.batch-execution-options select {
+  width: 100%;
+  height: 36px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  padding: 0 9px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 11px;
+}
+
+.batch-checkbox-option,
+.batch-fixed-rules {
+  min-height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+}
+
+.batch-fixed-rules svg {
+  flex: 0 0 auto;
+  color: var(--color-success);
+}
+
+.batch-plan-footer,
+.batch-monitor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+  box-shadow: 0 5px 16px var(--color-shadow-soft);
+}
+
+.batch-workload {
+  display: grid;
+  gap: 3px;
+}
+
+.batch-workload strong {
+  color: var(--color-text-strong);
+  font-size: 13px;
+}
+
+.batch-workload span {
+  color: var(--color-primary-strong);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.batch-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-danger-border);
+  border-radius: 7px;
+  color: var(--color-danger);
+  background: var(--color-danger-bg);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.batch-monitor-header > div:first-child {
+  min-width: 0;
+}
+
+.batch-monitor-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.batch-status,
+.batch-task-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+}
+
+.batch-status {
+  padding: 3px 7px;
+  color: var(--color-primary-strong);
+  background: var(--color-primary-subtle);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.batch-status-completed { color: var(--color-success); background: var(--color-success-bg); }
+.batch-status-partial,
+.batch-status-paused,
+.batch-status-interrupted { color: var(--color-warning); background: var(--color-warning-bg); }
+.batch-status-cancelled { color: var(--color-text-muted); background: var(--color-surface-muted); }
+
+.batch-progress-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.batch-progress-track span {
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  background: var(--color-primary-strong);
+  transition: width 220ms ease;
+}
+
+.batch-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.batch-kpis span {
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  color: var(--color-text-muted);
+  background: var(--color-surface-subtle);
+  font-size: 11px;
+}
+
+.batch-kpis strong {
+  margin-right: 3px;
+  color: var(--color-text-strong);
+  font-size: 14px;
+}
+
+.batch-pause-reason small {
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.batch-video-list {
+  display: grid;
+  gap: 6px;
+}
+
+.batch-video-card {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+
+.batch-video-card.is-error {
+  border-color: var(--color-danger-border);
+}
+
+.batch-video-header {
+  width: 100%;
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: 22px 28px 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  padding: 6px 11px;
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: left;
+}
+
+.batch-video-header:hover {
+  background: var(--color-surface-hover);
+}
+
+.batch-video-position {
+  color: var(--color-primary-strong);
+  font-size: 11px;
+  font-weight: 850;
+}
+
+.batch-video-copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.batch-video-copy strong,
+.batch-video-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-video-copy strong {
+  color: var(--color-text-strong);
+  font-size: 12px;
+}
+
+.batch-video-copy small {
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+
+.batch-video-count {
+  min-width: 42px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+  background: var(--color-surface-muted);
+  font-size: 10px;
+  font-weight: 750;
+  text-align: center;
+}
+
+.batch-task-list {
+  border-top: 1px solid var(--color-border-soft);
+  background: var(--color-surface-subtle);
+}
+
+.batch-task-row {
+  min-height: 37px;
+  display: grid;
+  grid-template-columns: 24px minmax(130px, 0.45fr) minmax(150px, 0.55fr) minmax(180px, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 11px 4px 44px;
+  border-bottom: 1px solid var(--color-border-soft);
+  font-size: 11px;
+}
+
+.batch-task-row:last-child {
+  border-bottom: 0;
+}
+
+.batch-task-indicator {
+  width: 22px;
+  height: 22px;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+}
+
+.batch-task-indicator.is-success { color: var(--color-success); background: var(--color-success-bg); }
+.batch-task-indicator.is-active { color: var(--color-primary-strong); background: var(--color-primary-subtle); }
+.batch-task-indicator.is-danger { color: var(--color-danger); background: var(--color-danger-bg); }
+
+.batch-task-model,
+.batch-task-prompt,
+.batch-task-step {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-task-model {
+  color: var(--color-text-strong);
+  font-weight: 700;
+}
+
+.batch-task-prompt {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-text-secondary);
+}
+
+.batch-task-step {
+  color: var(--color-text-muted);
+}
+
+.batch-task-row > a {
+  color: var(--color-primary-strong);
+  font-size: 10px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.batch-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.batch-confirm-dialog {
+  width: min(430px, calc(100vw - 32px));
+  display: grid;
+  gap: 11px;
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  box-shadow: 0 24px 70px var(--color-shadow);
+}
+
+.batch-confirm-dialog h3,
+.batch-confirm-dialog p {
+  margin: 0;
+}
+
+.batch-confirm-dialog h3 {
+  color: var(--color-text-strong);
+  font-size: 17px;
+}
+
+.batch-confirm-dialog p {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.batch-confirm-dialog > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 950px) {
+  .batch-heading,
+  .batch-execution-step {
+    grid-template-columns: 1fr;
+  }
+
+  .batch-execution-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .settings-modal:has(#batch-panel) {
+    width: calc(100vw - 16px);
+    height: calc(100vh - 16px);
+  }
+
+  .batch-selection-grid,
+  .batch-kpis {
+    grid-template-columns: 1fr;
+  }
+
+  .batch-plan-footer,
+  .batch-monitor-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .batch-monitor-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .batch-task-row {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    padding-left: 16px;
+  }
+
+  .batch-task-prompt,
+  .batch-task-step {
+    grid-column: 2;
+  }
+}

@@ -10,10 +10,11 @@ function getModelContextTokens(model: ModelOption) {
 
 type UseSettingsModalInput = {
   onSettingsChanged?: (settings: Settings) => void;
+  initialTab?: SettingsTab;
 };
 
-export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = {}) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>("models");
+export function useSettingsModal({ onSettingsChanged, initialTab }: UseSettingsModalInput = {}) {
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || "models");
   const [providers, setProviders] = useState<Provider[]>([]);
   const [models, setModels] = useState<ModelOption[]>([]);
   const [modelsProvider, setModelsProvider] = useState<ProviderId | null>(null);
@@ -98,6 +99,10 @@ export function useSettingsModal({ onSettingsChanged }: UseSettingsModalInput = 
       controller.abort();
     };
   }, [settings?.activeProvider]);
+
+  useEffect(() => {
+    if (activeTab === "batch" && settings?.activeProvider !== "nanogpt") setActiveTab("models");
+  }, [activeTab, settings?.activeProvider]);
 
   const hasModelsForActiveProvider = modelsProvider === settings?.activeProvider;
   const activeProviderModels = hasModelsForActiveProvider ? models : [];
