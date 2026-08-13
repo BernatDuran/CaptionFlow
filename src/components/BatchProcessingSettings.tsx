@@ -32,6 +32,7 @@ type BatchProcessingSettingsProps = {
   favoriteModels: FavoriteModel[];
   selectedModel?: string;
   isLoadingModels: boolean;
+  onBatchFinished?: (batch: Batch) => void;
 };
 
 type ParsedUrls = {
@@ -107,7 +108,7 @@ function statusLabel(status: Batch["status"]) {
   return labels[status];
 }
 
-export function BatchProcessingSettings({ models, favoriteModels, selectedModel, isLoadingModels }: BatchProcessingSettingsProps) {
+export function BatchProcessingSettings({ models, favoriteModels, selectedModel, isLoadingModels, onBatchFinished }: BatchProcessingSettingsProps) {
   const [urlsText, setUrlsText] = useState("");
   const [prompts, setPrompts] = useState<PromptSummary[]>([]);
   const [selectedModels, setSelectedModels] = useState<Set<string>>(new Set());
@@ -127,6 +128,7 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<"start" | "cancel" | null>(null);
   const defaultsInitialized = useRef(false);
+  const observedActiveBatchId = useRef<string | undefined>(undefined);
 
   const parsedUrls = useMemo(() => parseBatchUrls(urlsText), [urlsText]);
   const combinations = parsedUrls.valid.length * selectedModels.size * selectedPrompts.size;
@@ -142,6 +144,18 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
       .filter((model) => (!showOnlyFavoriteModels || favoriteModelIds.has(model.id)) && (!query || `${model.label} ${model.id}`.toLocaleLowerCase().includes(query)));
   }, [favoriteModelIds, modelQuery, models, showOnlyFavoriteModels]);
 
+  const observeBatch = useCallback((nextBatch: Batch | null) => {
+    if (!nextBatch) return;
+    if (ACTIVE_BATCH_STATUSES.has(nextBatch.status)) {
+      observedActiveBatchId.current = nextBatch.id;
+      return;
+    }
+    if (observedActiveBatchId.current === nextBatch.id) {
+      observedActiveBatchId.current = undefined;
+      onBatchFinished?.(nextBatch);
+    }
+  }, [onBatchFinished]);
+
   const loadOverview = useCallback(async (includeSubscription = false) => {
     const requests: [Promise<{ batch: Batch | null; processingMode: ProcessingMode }>, Promise<NanoGPTSubscriptionStatus> | null] = [
       apiFetch<{ batch: Batch | null; processingMode: ProcessingMode }>("/api/batches/current", { timeoutMs: 20_000 }),
@@ -149,10 +163,11 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
     ];
     const current = await requests[0];
     setBatch(current.batch);
+    observeBatch(current.batch);
     setProcessingMode(current.processingMode);
-    if (current.batch && ACTIVE_BATCH_STATUSES.has(current.batch.status)) setShowPlanner(false);
+    if (current.batch) setShowPlanner(false);
     if (requests[1]) setSubscription(await requests[1]);
-  }, []);
+  }, [observeBatch]);
 
   useEffect(() => {
     let mounted = true;
@@ -241,6 +256,7 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
         }
       });
       setBatch(created);
+      observeBatch(created);
       setProcessingMode({ mode: "batch", manualJobs: 0, batchId: created.id });
       setShowPlanner(false);
       setExpandedVideos(new Set(created.videos.slice(0, 3).map((video) => video.id)));
@@ -263,6 +279,7 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
         timeoutMs: 30_000
       });
       setBatch(updated);
+      observeBatch(updated);
       await loadOverview(false);
     } catch (value) {
       setError(value instanceof Error ? value.message : "No se pudo actualizar el lote.");

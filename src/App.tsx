@@ -1,13 +1,13 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { BarChart3, Loader2, Moon, Settings, Sun } from "lucide-react";
 import { apiFetch } from "./api/client";
-import type { ProcessingMode, ProcessResult } from "./api/types";
+import type { Batch, ProcessingMode, ProcessResult } from "./api/types";
 import { ProcessingStatus } from "./components/ProcessingStatus";
 import { PromptSelector } from "./components/PromptSelector";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { FavoriteModelSwitcher } from "./components/FavoriteModelSwitcher";
 import { Button, IconButton } from "./components/ui";
-import { ExistingDiagramConfirmDialog, ProcessConfirmationDialog } from "./components/AppDialogs";
+import { BatchCompletionDialog, ExistingDiagramConfirmDialog, ProcessConfirmationDialog } from "./components/AppDialogs";
 import { AppErrorSummary } from "./components/AppErrorSummary";
 import { FeatureErrorBoundary } from "./components/FeatureErrorBoundary";
 import { useCustomPrompt } from "./hooks/useCustomPrompt";
@@ -30,6 +30,7 @@ const ResultPreview = lazy(() => import("./components/ResultPreview").then((modu
 const DiagramModal = lazy(() => import("./components/DiagramModal").then((module) => ({ default: module.DiagramModal })));
 const PromptEditorModal = lazy(() => import("./components/PromptEditorModal").then((module) => ({ default: module.PromptEditorModal })));
 const TextDisplayModal = lazy(() => import("./components/TextDisplayModal").then((module) => ({ default: module.TextDisplayModal })));
+const ACTIVE_BATCH_STATUSES = new Set<Batch["status"]>(["running", "paused", "interrupted", "cancelling"]);
 
 function LazyFeatureFallback() {
   return <div className="feature-loading" role="status">Cargando...</div>;
@@ -41,7 +42,11 @@ export function App() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("models");
   const [activeView, setActiveView] = useState<"main" | "analytics">("main");
   const [processingMode, setProcessingMode] = useState<ProcessingMode>({ mode: "idle", manualJobs: 0 });
+  const [batchCompletion, setBatchCompletion] = useState<Batch | null>(null);
   const youtubeInputRef = useRef<HTMLInputElement>(null);
+  const observedBatchIdRef = useRef<string | undefined>(undefined);
+  const processingModePollInFlightRef = useRef(false);
+  const notifiedBatchRunsRef = useRef(new Set<string>());
   const { theme, toggleTheme } = useTheme();
 
   const { error: promptsError, isLoadingPrompts, loadPrompts, prompts, selectedPrompt, setSelectedPrompt } = usePrompts();
@@ -78,6 +83,14 @@ export function App() {
   const diagramActions = useDiagramActions({ diagramPrompts, onDiagramChanged: loadHistory });
   const textModal = useTextDocumentModal(history);
 
+  const handleBatchFinished = useCallback((batch: Batch) => {
+    const runKey = `${batch.id}:${batch.completedAt || batch.updatedAt}:${batch.status}`;
+    if (notifiedBatchRunsRef.current.has(runKey)) return;
+    notifiedBatchRunsRef.current.add(runKey);
+    setBatchCompletion(batch);
+    void loadHistory();
+  }, [loadHistory]);
+
   useEffect(() => {
     if (!isAnalyticsEnabled && activeView === "analytics") {
       setActiveView("main");
@@ -86,16 +99,36 @@ export function App() {
 
   useEffect(() => {
     let mounted = true;
-    const refresh = () => apiFetch<ProcessingMode>("/api/processing-mode", { timeoutMs: 10_000 })
-      .then((mode) => { if (mounted) setProcessingMode(mode); })
-      .catch(() => undefined);
+    const refresh = async () => {
+      if (processingModePollInFlightRef.current) return;
+      processingModePollInFlightRef.current = true;
+      try {
+        const mode = await apiFetch<ProcessingMode>("/api/processing-mode", { timeoutMs: 10_000 });
+        if (!mounted) return;
+        if (mode.mode === "batch" && mode.batchId) {
+          observedBatchIdRef.current = mode.batchId;
+        } else if (observedBatchIdRef.current) {
+          const finishedBatchId = observedBatchIdRef.current;
+          const current = await apiFetch<{ batch: Batch | null }>("/api/batches/current", { timeoutMs: 20_000 });
+          if (mounted && current.batch?.id === finishedBatchId && !ACTIVE_BATCH_STATUSES.has(current.batch.status)) {
+            handleBatchFinished(current.batch);
+          }
+          observedBatchIdRef.current = undefined;
+        }
+        if (mounted) setProcessingMode(mode);
+      } catch {
+        // El sondeo se reintentará; un fallo transitorio no debe bloquear la interfaz.
+      } finally {
+        processingModePollInFlightRef.current = false;
+      }
+    };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 1_500);
     return () => {
       mounted = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [handleBatchFinished]);
 
   const isManualBlockedByBatch = processingMode.mode === "batch";
 
@@ -310,6 +343,16 @@ export function App() {
         onGenerateNew={(choice) => void diagramActions.handleDiagram(choice.filename, choice.promptId, "generate")}
       />
 
+      <BatchCompletionDialog
+        batch={batchCompletion}
+        onClose={() => setBatchCompletion(null)}
+        onViewDetails={() => {
+          setBatchCompletion(null);
+          setSettingsInitialTab("batch");
+          setIsSettingsOpen(true);
+        }}
+      />
+
       {customPrompt.isEditorModalOpen ? (
         <Suspense fallback={<LazyFeatureFallback />}>
           <PromptEditorModal
@@ -329,9 +372,11 @@ export function App() {
       {isSettingsOpen ? (
         <Suspense fallback={<LazyFeatureFallback />}>
           <SettingsModal
+            key={settingsInitialTab}
             initialTab={settingsInitialTab}
             onClose={() => setIsSettingsOpen(false)}
             onPromptsChanged={loadPrompts}
+            onBatchFinished={handleBatchFinished}
             onSettingsChanged={(settings) => {
               setIsAnalyticsEnabled(Boolean(settings.analyticsEnabled));
               void loadProviderSummary();

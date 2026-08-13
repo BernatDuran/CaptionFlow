@@ -4,6 +4,8 @@ import type { Settings } from "../src/api/types";
 
 export type MockApiState = {
   processMode?: "complete" | "running" | "interrupted" | "unknownLimits";
+  batchCompletion?: "completed" | "partial" | "cancelled";
+  batchModePolls: number;
   processPolls: number;
   processAllowsUnknownLimits: boolean;
   retried: boolean;
@@ -109,6 +111,7 @@ function json(route: Route, body: unknown, status = 200) {
 export async function installMockApi(page: Page, input: Partial<MockApiState> = {}) {
   const state: MockApiState = {
     processMode: "complete",
+    batchModePolls: 0,
     processPolls: 0,
     processAllowsUnknownLimits: false,
     retried: false,
@@ -151,6 +154,37 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
 
     if (pathname === "/api/prompts") {
       return json(route, { prompts: [{ id: "summary", name: "Resumen", description: "Resumen", outputFilenamePrefix: "resumen", temperature: 0.2, content: "Resume" }] });
+    }
+    if (pathname === "/api/processing-mode") {
+      state.batchModePolls += 1;
+      if (state.batchCompletion && state.batchModePolls <= 2) {
+        return json(route, { mode: "batch", manualJobs: 0, batchId: "batch-finished" });
+      }
+      return json(route, { mode: "idle", manualJobs: 0 });
+    }
+    if (pathname === "/api/batches/current") {
+      const status = state.batchCompletion || "completed";
+      const failed = status === "partial" ? 2 : 0;
+      const cancelled = status === "cancelled" ? 3 : 0;
+      const completed = 10 - failed - cancelled;
+      return json(route, {
+        processingMode: { mode: "idle", manualJobs: 0 },
+        batch: {
+          id: "batch-finished",
+          status,
+          concurrencyMode: "automatic",
+          maxConcurrentAnalyses: 4,
+          continueOnError: true,
+          reuseExistingResults: false,
+          videos: [],
+          tasks: [],
+          counts: { videos: 2, videosReady: 2, total: 10, completed, running: 0, queued: 0, failed, cancelled },
+          createdAt: "2026-08-13T10:00:00.000Z",
+          startedAt: "2026-08-13T10:00:00.000Z",
+          updatedAt: "2026-08-13T10:10:00.000Z",
+          completedAt: "2026-08-13T10:10:00.000Z"
+        }
+      });
     }
     if (pathname === "/api/diagram-prompts") {
       return json(route, { prompts: [{ id: "flowchart", name: "Flujo", description: "Flujo principal", diagramType: "flowchart", temperature: 0.2 }] });

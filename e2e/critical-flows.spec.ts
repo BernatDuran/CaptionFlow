@@ -11,6 +11,17 @@ test("procesa un video y presenta el resultado completo", async ({ page }) => {
   await expect(page.getByRole("dialog")).toContainText("Contenido generado correctamente");
 });
 
+test("notifica la finalización del lote e informa de los documentos con error", async ({ page }) => {
+  await installMockApi(page, { batchCompletion: "partial" });
+  await page.goto("/");
+
+  const dialog = page.getByRole("dialog", { name: "Lote terminado con incidencias" });
+  await expect(dialog).toBeVisible({ timeout: 6_000 });
+  await expect(dialog).toContainText("8 de 10 documentos completados y 2 con error");
+  await expect(dialog.getByText("8", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("2", { exact: true })).toBeVisible();
+});
+
 test("cancela realmente un proceso largo", async ({ page }) => {
   const state = await installMockApi(page, { processMode: "running" });
   await page.goto("/");

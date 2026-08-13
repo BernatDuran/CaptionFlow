@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { AlertCircle, X } from "lucide-react";
-import type { Settings } from "../api/types";
+import type { Batch, Settings } from "../api/types";
 import { useSettingsModal } from "../hooks/useSettingsModal";
 import { ModalShell } from "./ModalShell";
 import { PromptsSettings } from "./PromptsSettings";
@@ -17,10 +17,11 @@ type SettingsModalProps = {
   onClose: () => void;
   onPromptsChanged?: () => void;
   onSettingsChanged?: (settings: Settings) => void;
+  onBatchFinished?: (batch: Batch) => void;
   initialTab?: SettingsTab;
 };
 
-export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, initialTab }: SettingsModalProps) {
+export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, onBatchFinished, initialTab }: SettingsModalProps) {
   const titleId = useId();
   const settingsModal = useSettingsModal({ onSettingsChanged, initialTab });
   const visibleTabs = SETTINGS_TABS.filter((tab) => tab.id !== "batch" || settingsModal.settings?.activeProvider === "nanogpt");
@@ -52,6 +53,7 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, in
             favoriteModels={settingsModal.settings.favoriteModels || []}
             selectedModel={settingsModal.settings.selectedModels.nanogpt}
             isLoadingModels={settingsModal.isLoadingModels}
+            onBatchFinished={onBatchFinished}
           />
         ) : settingsModal.activeTab === "downloads" ? (
           <DownloadsSettings />

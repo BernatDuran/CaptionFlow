@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
+import type { Batch } from "../api/types";
+import { BatchCompletionDialog } from "./AppDialogs";
 import { BatchProcessingSettings } from "./BatchProcessingSettings";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost" });
@@ -14,6 +16,10 @@ Object.assign(globalThis, {
   requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(callback, 0)
 });
 Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
+Object.defineProperty(dom.window, "requestAnimationFrame", {
+  configurable: true,
+  value: (callback: FrameRequestCallback) => setTimeout(callback, 0)
+});
 
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 
@@ -82,4 +88,20 @@ test("renders an active batch monitor with per-video task progress", async () =>
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("announces a finished batch with its exact document state", () => {
+  const batch = {
+    id: "batch-finished",
+    status: "partial",
+    counts: { videos: 2, videosReady: 2, total: 10, completed: 8, running: 0, queued: 0, failed: 2, cancelled: 0 }
+  } as Batch;
+
+  render(<BatchCompletionDialog batch={batch} onClose={() => undefined} onViewDetails={() => undefined} />);
+
+  assert.ok(screen.getByRole("dialog", { name: "Lote terminado con incidencias" }));
+  assert.match(screen.getByText(/Proceso terminado/).textContent || "", /8 de 10 documentos completados y 2 con error/);
+  assert.ok(screen.getByText("8", { selector: "strong" }));
+  assert.ok(screen.getByText("2", { selector: "strong" }));
+  assert.ok(screen.getByRole("button", { name: "Ver detalles" }));
 });
