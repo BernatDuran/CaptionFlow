@@ -66,7 +66,7 @@ export function BatchLibrarySelector({
   }, []);
 
   const videos = library?.videos || [];
-  const options = useMemo(() => bulkDownloadFilterOptions(videos), [videos]);
+  const options = useMemo(() => bulkDownloadFilterOptions(videos, filters, query), [filters, query, videos]);
   const filteredVideos = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase("es");
     return filterBulkDownloadVideos(videos, filters).filter((video) => {

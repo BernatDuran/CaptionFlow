@@ -101,7 +101,7 @@ export function useSettingsModal({ onSettingsChanged, initialTab }: UseSettingsM
   }, [settings?.activeProvider]);
 
   useEffect(() => {
-    if (activeTab === "batch" && settings?.activeProvider !== "nanogpt") setActiveTab("models");
+    if (activeTab === "batch" && settings && settings.activeProvider !== "nanogpt") setActiveTab("models");
   }, [activeTab, settings?.activeProvider]);
 
   const hasModelsForActiveProvider = modelsProvider === settings?.activeProvider;

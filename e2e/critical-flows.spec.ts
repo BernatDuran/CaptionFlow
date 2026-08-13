@@ -20,6 +20,40 @@ test("notifica la finalización del lote e informa de los documentos con error",
   await expect(dialog).toContainText("8 de 10 documentos completados y 2 con error");
   await expect(dialog.getByText("8", { exact: true })).toBeVisible();
   await expect(dialog.getByText("2", { exact: true })).toBeVisible();
+
+  const closeButton = dialog.getByRole("button", { name: "Cerrar" });
+  const detailsButton = dialog.getByRole("button", { name: "Ver detalles" });
+  const closeBox = await closeButton.boundingBox();
+  const detailsBox = await detailsButton.boundingBox();
+  expect(closeBox?.height).toBe(detailsBox?.height);
+
+  await detailsButton.click();
+  const settings = page.getByRole("dialog", { name: "Configuración" });
+  await expect(settings.getByRole("tab", { name: "Procesamiento por lotes" })).toHaveAttribute("aria-selected", "true");
+  await expect(settings.getByRole("heading", { name: /8 completados de 10/ })).toBeVisible();
+
+  await settings.getByRole("button", { name: "Cerrar configuración" }).click();
+  await page.getByRole("button", { name: "Abrir configuracion" }).click();
+  const reopenedSettings = page.getByRole("dialog", { name: "Configuración" });
+  await reopenedSettings.getByRole("tab", { name: "Procesamiento por lotes" }).click();
+  await expect(reopenedSettings.getByText("Tipo de lote y vídeos", { exact: true })).toBeVisible();
+  await expect(reopenedSettings.getByRole("heading", { name: /8 completados de 10/ })).toHaveCount(0);
+});
+
+test("abre el lote activo desde el aviso principal con un diseño accesible", async ({ page }) => {
+  await installMockApi(page, { configurationLockedMode: "batch" });
+  await page.goto("/");
+
+  const notice = page.locator(".manual-processing-blocked");
+  await expect(notice).toContainText("Procesamiento por lotes en curso", { timeout: 6_000 });
+  const accessibility = await new AxeBuilder({ page }).include(".manual-processing-blocked").analyze();
+  expect(accessibility.violations.filter((violation) => ["serious", "critical"].includes(violation.impact || ""))).toEqual([]);
+
+  await notice.getByRole("button", { name: "Ver lote" }).click();
+  const settings = page.getByRole("dialog", { name: "Configuración" });
+  await expect(settings.getByRole("tab", { name: "Procesamiento por lotes" })).toHaveAttribute("aria-selected", "true");
+  await expect(settings.getByRole("heading", { name: "0 completados de 1" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Pausar" })).toBeVisible();
 });
 
 test("bloquea la configuración de procesamiento mientras hay una ejecución activa", async ({ page }) => {

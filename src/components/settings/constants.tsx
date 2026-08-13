@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Download, FileText, FolderOpen, ListChecks, Settings2, Sliders } from "lucide-react";
 
 export type SettingsTab = "models" | "prompts" | "batch" | "general" | "storage" | "downloads";
+export type BatchSettingsView = "planner" | "current" | "details";
 
 export const CONTEXT_PRESETS = [0, 4000, 8000, 16000, 32000, 64000, 128000, 256000];
 

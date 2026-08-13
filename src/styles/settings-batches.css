@@ -6,23 +6,69 @@
 .manual-processing-blocked {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: -6px;
+  gap: 10px;
+  width: 100%;
+  margin-top: -4px;
+  padding: 11px 12px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 8px;
+  color: var(--color-text-strong);
+  background: var(--color-warning-bg);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--color-warning-border) 12%, transparent);
+  font-size: 13px;
+  text-align: left;
+}
+
+.manual-processing-blocked > svg {
+  flex: 0 0 auto;
   color: var(--color-warning);
+}
+
+.manual-processing-blocked > span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.manual-processing-blocked strong,
+.manual-processing-blocked small {
+  display: block;
+}
+
+.manual-processing-blocked strong {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.manual-processing-blocked small {
+  color: var(--color-text-secondary);
   font-size: 12px;
-  font-weight: 650;
-  text-align: center;
+  line-height: 1.35;
 }
 
 .manual-processing-blocked button {
-  border: 0;
-  padding: 0;
-  color: var(--color-primary-strong);
-  background: transparent;
+  min-height: 32px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 11px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 7px;
+  color: var(--color-text-strong);
+  background: var(--color-surface);
   font: inherit;
+  font-size: 12px;
+  font-weight: 750;
   cursor: pointer;
-  text-decoration: underline;
+  white-space: nowrap;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.manual-processing-blocked button:hover {
+  background: var(--color-surface-hover);
+  transform: translateY(-1px);
 }
 
 .batch-settings {
@@ -1093,6 +1139,21 @@
   border-top: 4px solid var(--color-success-border);
 }
 
+.batch-completion-modal .confirm-actions {
+  align-items: center;
+  gap: 8px;
+}
+
+.batch-completion-modal .confirm-actions button {
+  width: auto;
+  min-width: 96px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+  box-shadow: none;
+}
+
 .batch-completion-modal.is-warning,
 .batch-completion-modal.is-cancelled {
   border-top-color: var(--color-warning-border);
@@ -1194,6 +1255,17 @@
 
   .batch-completion-counts {
     grid-template-columns: 1fr;
+  }
+
+  .manual-processing-blocked {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .manual-processing-blocked button {
+    width: 100%;
+    justify-content: center;
+    margin-left: 0;
   }
 
   .batch-library-filters {

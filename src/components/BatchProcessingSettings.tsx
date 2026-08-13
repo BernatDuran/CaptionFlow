@@ -32,6 +32,7 @@ import type {
 import { MAX_BATCH_PROCESSES } from "../shared/batchLimits";
 import { BatchExistingResultsDialog } from "./batches/BatchExistingResultsDialog";
 import { BatchLibrarySelector } from "./batches/BatchLibrarySelector";
+import type { BatchSettingsView } from "./settings/constants";
 import { Button } from "./ui";
 
 type BatchProcessingSettingsProps = {
@@ -40,6 +41,8 @@ type BatchProcessingSettingsProps = {
   selectedModel?: string;
   isLoadingModels: boolean;
   onBatchFinished?: (batch: Batch) => void;
+  initialView?: BatchSettingsView;
+  initialBatchId?: string;
 };
 
 type ParsedUrls = {
@@ -115,7 +118,15 @@ function statusLabel(status: Batch["status"]) {
   return labels[status];
 }
 
-export function BatchProcessingSettings({ models, favoriteModels, selectedModel, isLoadingModels, onBatchFinished }: BatchProcessingSettingsProps) {
+export function BatchProcessingSettings({
+  models,
+  favoriteModels,
+  selectedModel,
+  isLoadingModels,
+  onBatchFinished,
+  initialView = "planner",
+  initialBatchId
+}: BatchProcessingSettingsProps) {
   const [batchSource, setBatchSource] = useState<BatchSource>("youtube_urls");
   const [urlsText, setUrlsText] = useState("");
   const [selectedLibraryVideoIds, setSelectedLibraryVideoIds] = useState<Set<string>>(new Set());
@@ -175,12 +186,18 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
       includeSubscription ? apiFetch<NanoGPTSubscriptionStatus>("/api/batches/subscription", { timeoutMs: 20_000 }) : null
     ];
     const current = await requests[0];
-    setBatch(current.batch);
+    let requestedBatch = current.batch;
+    if (initialBatchId && current.batch?.id !== initialBatchId) {
+      requestedBatch = await apiFetch<Batch>(`/api/batches/${encodeURIComponent(initialBatchId)}`, { timeoutMs: 20_000 });
+    }
+    const activeBatch = current.batch && ACTIVE_BATCH_STATUSES.has(current.batch.status) ? current.batch : null;
+    const visibleBatch = activeBatch || (initialView !== "planner" ? requestedBatch : null);
+    setBatch(visibleBatch);
     observeBatch(current.batch);
     setProcessingMode(current.processingMode);
-    if (current.batch) setShowPlanner(false);
+    setShowPlanner(!visibleBatch);
     if (requests[1]) setSubscription(await requests[1]);
-  }, [observeBatch]);
+  }, [initialBatchId, initialView, observeBatch]);
 
   useEffect(() => {
     let mounted = true;

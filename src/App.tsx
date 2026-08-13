@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { BarChart3, Loader2, Moon, Settings, Sun } from "lucide-react";
+import { ArrowRight, BarChart3, CircleAlert, Loader2, Moon, Settings, Sun } from "lucide-react";
 import { apiFetch } from "./api/client";
 import type { Batch, ProcessingMode, ProcessResult } from "./api/types";
 import { ProcessingStatus } from "./components/ProcessingStatus";
@@ -20,7 +20,7 @@ import { useProviderSummary } from "./hooks/useProviderSummary";
 import { useTextDocumentModal } from "./hooks/useTextDocumentModal";
 import { useTheme } from "./hooks/useTheme";
 import { formatModelDisplayId, formatTokenLimitSummary } from "./utils/formatters";
-import type { SettingsTab } from "./components/settings/constants";
+import type { BatchSettingsView, SettingsTab } from "./components/settings/constants";
 
 const AnalyticsDashboard = lazy(() =>
   import("./components/AnalyticsDashboard").then((module) => ({ default: module.AnalyticsDashboard }))
@@ -40,6 +40,8 @@ export function App() {
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("models");
+  const [settingsBatchView, setSettingsBatchView] = useState<BatchSettingsView>("planner");
+  const [settingsBatchTargetId, setSettingsBatchTargetId] = useState<string | undefined>(undefined);
   const [activeView, setActiveView] = useState<"main" | "analytics">("main");
   const [processingMode, setProcessingMode] = useState<ProcessingMode>({ mode: "idle", manualJobs: 0 });
   const [batchCompletion, setBatchCompletion] = useState<Batch | null>(null);
@@ -168,6 +170,13 @@ export function App() {
     youtubeInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
+  function openSettings(tab: SettingsTab, batchView: BatchSettingsView = "planner", batchTargetId?: string) {
+    setSettingsInitialTab(tab);
+    setSettingsBatchView(batchView);
+    setSettingsBatchTargetId(batchTargetId);
+    setIsSettingsOpen(true);
+  }
+
   async function handleOpenHistory(filename: string) {
     setProcessError("");
     try {
@@ -200,7 +209,7 @@ export function App() {
               <BarChart3 size={20} />
             </IconButton>
           ) : null}
-          <IconButton type="button" aria-label="Abrir configuracion" onClick={() => { setSettingsInitialTab("models"); setIsSettingsOpen(true); }}>
+          <IconButton type="button" aria-label="Abrir configuracion" onClick={() => openSettings("models")}>
             <Settings size={20} />
           </IconButton>
           </>
@@ -236,7 +245,7 @@ export function App() {
                 <FavoriteModelSwitcher
                   activeProviderInfo={activeProviderInfo}
                   disabled={isProcessing || processingMode.mode !== "idle"}
-                  onOpenSettings={() => { setSettingsInitialTab("models"); setIsSettingsOpen(true); }}
+                  onOpenSettings={() => openSettings("models")}
                   onModelChanged={(model) => {
                     setActiveProviderInfo({
                       providerId: model.provider,
@@ -268,8 +277,14 @@ export function App() {
 
           {isManualBlockedByBatch ? (
             <div className="manual-processing-blocked" role="status">
-              Hay un procesamiento por lotes activo. El procesamiento manual volverá a estar disponible cuando finalice o se cancele.
-              <button type="button" onClick={() => { setSettingsInitialTab("batch"); setIsSettingsOpen(true); }}>Ver lote</button>
+              <CircleAlert size={19} aria-hidden="true" />
+              <span>
+                <strong>Procesamiento por lotes en curso</strong>
+                <small>El procesamiento manual volverá a estar disponible cuando finalice o se cancele.</small>
+              </span>
+              <button type="button" onClick={() => openSettings("batch", "current", processingMode.batchId)}>
+                Ver lote <ArrowRight size={14} aria-hidden="true" />
+              </button>
             </div>
           ) : null}
 
@@ -347,9 +362,9 @@ export function App() {
         batch={batchCompletion}
         onClose={() => setBatchCompletion(null)}
         onViewDetails={() => {
+          const batchId = batchCompletion?.id;
           setBatchCompletion(null);
-          setSettingsInitialTab("batch");
-          setIsSettingsOpen(true);
+          openSettings("batch", "details", batchId);
         }}
       />
 
@@ -372,8 +387,10 @@ export function App() {
       {isSettingsOpen ? (
         <Suspense fallback={<LazyFeatureFallback />}>
           <SettingsModal
-            key={settingsInitialTab}
+            key={`${settingsInitialTab}:${settingsBatchView}:${settingsBatchTargetId || "default"}`}
             initialTab={settingsInitialTab}
+            batchInitialView={settingsBatchView}
+            batchTargetId={settingsBatchTargetId}
             processingMode={processingMode}
             onClose={() => setIsSettingsOpen(false)}
             onPromptsChanged={loadPrompts}

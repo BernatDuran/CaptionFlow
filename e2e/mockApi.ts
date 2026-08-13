@@ -144,7 +144,7 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
   };
   let dashboards: AnalyticsDashboardConfig[] = [];
   let settings: Settings = {
-    activeProvider: "openai",
+    activeProvider: input.batchCompletion || input.configurationLockedMode === "batch" ? "nanogpt" : "openai",
     selectedModels: {
       openai: "gpt-4.1-mini",
       google: "gemini-2.0-flash",
@@ -191,6 +191,47 @@ export async function installMockApi(page: Page, input: Partial<MockApiState> = 
       return json(route, { mode: "idle", manualJobs: 0 });
     }
     if (pathname === "/api/batches/current") {
+      if (state.configurationLockedMode === "batch") {
+        return json(route, {
+          processingMode: { mode: "batch", manualJobs: 0, batchId: "batch-active" },
+          batch: {
+            id: "batch-active",
+            status: "running",
+            concurrencyMode: "automatic",
+            maxConcurrentAnalyses: 4,
+            continueOnError: true,
+            reuseExistingResults: false,
+            videos: [{
+              id: "batch-video-active",
+              position: 1,
+              url: result.metadata.videoUrl,
+              title: result.metadata.title,
+              status: "processing",
+              step: "Generando documentos",
+              transcriptWords: result.metadata.transcriptWords,
+              transcriptCharacters: 6_000
+            }],
+            tasks: [{
+              id: "batch-task-active",
+              videoId: "batch-video-active",
+              modelId: "qwen/qwen3.5-397b-a17b",
+              modelLabel: "Qwen 3.5",
+              modelContextTokens: 32_000,
+              promptId: "summary",
+              promptName: "Resumen",
+              status: "running",
+              step: "Generando documento",
+              attempts: 1,
+              createdAt: "2026-08-13T10:00:00.000Z",
+              updatedAt: "2026-08-13T10:01:00.000Z"
+            }],
+            counts: { videos: 1, videosReady: 1, total: 1, completed: 0, running: 1, queued: 0, failed: 0, cancelled: 0, skipped: 0 },
+            createdAt: "2026-08-13T10:00:00.000Z",
+            startedAt: "2026-08-13T10:00:00.000Z",
+            updatedAt: "2026-08-13T10:01:00.000Z"
+          }
+        });
+      }
       if (!state.batchCompletion && !state.batchCreatedPayload) {
         return json(route, {
           processingMode: { mode: "idle", manualJobs: 0 },

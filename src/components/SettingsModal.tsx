@@ -11,7 +11,7 @@ import { SETTINGS_TABS } from "./settings/constants";
 import { SettingsDialogs } from "./settings/SettingsDialogs";
 import { SettingsFooter } from "./settings/SettingsFooter";
 import { GeneralSettingsTab, ModelsSettingsTab, StorageSettingsTab } from "./settings/SettingsTabs";
-import type { SettingsTab } from "./settings/constants";
+import type { BatchSettingsView, SettingsTab } from "./settings/constants";
 
 type SettingsModalProps = {
   onClose: () => void;
@@ -19,10 +19,12 @@ type SettingsModalProps = {
   onSettingsChanged?: (settings: Settings) => void;
   onBatchFinished?: (batch: Batch) => void;
   initialTab?: SettingsTab;
+  batchInitialView?: BatchSettingsView;
+  batchTargetId?: string;
   processingMode: ProcessingMode;
 };
 
-export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, onBatchFinished, initialTab, processingMode }: SettingsModalProps) {
+export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, onBatchFinished, initialTab, batchInitialView, batchTargetId, processingMode }: SettingsModalProps) {
   const titleId = useId();
   const settingsModal = useSettingsModal({ onSettingsChanged, initialTab });
   const visibleTabs = SETTINGS_TABS.filter((tab) => tab.id !== "batch" || settingsModal.settings?.activeProvider === "nanogpt");
@@ -56,6 +58,8 @@ export function SettingsModal({ onClose, onPromptsChanged, onSettingsChanged, on
             selectedModel={settingsModal.settings.selectedModels.nanogpt}
             isLoadingModels={settingsModal.isLoadingModels}
             onBatchFinished={onBatchFinished}
+            initialView={batchInitialView}
+            initialBatchId={batchTargetId}
           />
         ) : settingsModal.activeTab === "downloads" ? (
           <DownloadsSettings />
