@@ -64,12 +64,33 @@ test("normalizes a bounded batch request and rejects unsupported concurrency", (
     continueOnError: false,
     reuseExistingResults: true
   }), {
+    source: "youtube_urls",
     urls: ["https://youtu.be/abcdef"],
+    libraryVideoIds: [],
     modelIds: ["model-a"],
     promptIds: ["prompt-a"],
     concurrencyMode: "automatic",
     continueOnError: false,
-    reuseExistingResults: true
+    reuseExistingResults: true,
+    existingResultPolicy: undefined
+  });
+  assert.deepEqual(parseBatchInput({
+    source: "library",
+    libraryVideoIds: ["video-a", "video-a", "video-b"],
+    modelIds: ["model-a"],
+    promptIds: ["prompt-a"],
+    concurrencyMode: "automatic",
+    existingResultPolicy: "skip"
+  }), {
+    source: "library",
+    urls: [],
+    libraryVideoIds: ["video-a", "video-b"],
+    modelIds: ["model-a"],
+    promptIds: ["prompt-a"],
+    concurrencyMode: "automatic",
+    continueOnError: true,
+    reuseExistingResults: false,
+    existingResultPolicy: "skip"
   });
   assert.throws(() => parseBatchInput({
     urls: ["https://youtu.be/abcdef"],

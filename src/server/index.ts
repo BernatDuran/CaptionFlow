@@ -51,9 +51,11 @@ import {
   createBatch,
   ensureBatchServiceLoaded,
   getBatch,
+  getBatchLibrary,
   getCurrentBatch,
   getNanoGPTSubscriptionStatus,
   pauseBatch,
+  previewBatch,
   resumeBatch,
   retryFailedBatchTasks,
   validateBatchInput
@@ -292,6 +294,15 @@ app.get("/api/batches/current", async (_req, res) => {
 app.get("/api/batches/subscription", async (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.json(await getNanoGPTSubscriptionStatus());
+});
+
+app.get("/api/batches/library", async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await getBatchLibrary());
+});
+
+app.post("/api/batches/preview", async (req, res) => {
+  res.json(await previewBatch(validateBatchInput(parseBatchInput(req.body))));
 });
 
 app.post("/api/batches", async (req, res) => {

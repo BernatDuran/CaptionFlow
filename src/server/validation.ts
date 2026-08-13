@@ -97,17 +97,28 @@ function stringList(value: unknown, label: string, options: { maxItems: number; 
 
 export function parseBatchInput(value: unknown): CreateBatchInput {
   const body = object(value);
+  const sourceValue = string(body.source, "el origen del lote", { max: 30 }) || "youtube_urls";
+  if (sourceValue !== "youtube_urls" && sourceValue !== "library") invalid("El origen del lote no es valido.");
   const concurrencyMode = string(body.concurrencyMode, "el modo de concurrencia", { max: 20, required: true });
   if (concurrencyMode !== "conservative" && concurrencyMode !== "automatic" && concurrencyMode !== "fast") {
     invalid("El modo de concurrencia no es valido.");
   }
+  const existingResultPolicy = string(body.existingResultPolicy, "la política de resultados existentes", { max: 20 });
+  if (existingResultPolicy && existingResultPolicy !== "reprocess" && existingResultPolicy !== "skip") {
+    invalid("La política de resultados existentes no es valida.");
+  }
   return {
-    urls: stringList(body.urls, "La lista de URLs", { maxItems: 20, maxLength: 2048 }),
+    source: sourceValue,
+    urls: sourceValue === "youtube_urls" ? stringList(body.urls, "La lista de URLs", { maxItems: 20, maxLength: 2048 }) : [],
+    libraryVideoIds: sourceValue === "library"
+      ? stringList(body.libraryVideoIds, "La lista de vídeos de la biblioteca", { maxItems: 20, maxLength: 120 })
+      : [],
     modelIds: stringList(body.modelIds, "La lista de modelos", { maxItems: 10, maxLength: 160 }),
     promptIds: stringList(body.promptIds, "La lista de prompts", { maxItems: 20, maxLength: 120 }),
     concurrencyMode: concurrencyMode as BatchConcurrencyMode,
     continueOnError: boolean(body.continueOnError, "continueOnError") ?? true,
-    reuseExistingResults: boolean(body.reuseExistingResults, "reuseExistingResults") ?? false
+    reuseExistingResults: boolean(body.reuseExistingResults, "reuseExistingResults") ?? false,
+    existingResultPolicy: existingResultPolicy as CreateBatchInput["existingResultPolicy"]
   };
 }
 

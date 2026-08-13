@@ -80,7 +80,7 @@ test("renders an active batch monitor with per-video task progress", async () =>
       />
     );
 
-    await waitFor(() => assert.ok(screen.getByRole("heading", { name: "1 de 2 documentos completados" })));
+    await waitFor(() => assert.ok(screen.getByRole("heading", { name: "1 completados de 2" })));
     assert.ok(screen.getByRole("button", { name: "Pausar" }));
     assert.ok(screen.getByRole("button", { name: "Cancelar" }));
     await waitFor(() => assert.ok(screen.getByText("Modelo A")));
@@ -193,11 +193,103 @@ test("allows exactly 200 queued processes and disables larger selections", async
     fireEvent.change(textarea, { target: { value: urls } });
 
     await waitFor(() => assert.ok(screen.getByText("200 de 200 procesos máximos en cola")));
-    assert.equal((screen.getByRole("button", { name: "Iniciar procesamiento" }) as HTMLButtonElement).disabled, false);
+    assert.equal((screen.getByRole("button", { name: "Revisar e iniciar" }) as HTMLButtonElement).disabled, false);
 
     fireEvent.click(screen.getByRole("button", { name: "Seleccionar todos" }));
     await waitFor(() => assert.ok(screen.getByText("400 de 200 procesos máximos en cola")));
-    assert.equal((screen.getByRole("button", { name: "Iniciar procesamiento" }) as HTMLButtonElement).disabled, true);
+    assert.equal((screen.getByRole("button", { name: "Revisar e iniciar" }) as HTMLButtonElement).disabled, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("selects stored videos and offers reprocess, skip or cancel for existing combinations", async () => {
+  const originalFetch = globalThis.fetch;
+  let createdPayload: Record<string, unknown> | undefined;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === "/api/prompts") {
+      return Response.json({ prompts: [{ id: "prompt-a", name: "Prompt A", description: "", outputFilenamePrefix: "prompt-a", temperature: 0.2, content: "Prompt A" }] });
+    }
+    if (url === "/api/batches/subscription") {
+      return Response.json({ available: true, active: true, daily: { remaining: 200 } });
+    }
+    if (url === "/api/batches/current") {
+      return Response.json({ processingMode: { mode: "idle", manualJobs: 0 }, batch: null });
+    }
+    if (url === "/api/batches/library") {
+      return Response.json({
+        generatedAt: "2026-08-14T10:00:00.000Z",
+        videos: [{
+          id: "video-library-a",
+          position: 1,
+          title: "Vídeo guardado",
+          videoUrl: "https://youtu.be/abcdefghijk",
+          channelName: "Canal local",
+          durationSeconds: 600,
+          processedAt: "2026-08-13T10:00:00.000Z",
+          documents: [{ filename: "stored.md", provider: "nanogpt", model: "model-a", promptId: "prompt-a", promptName: "Prompt A", promptCode: "A" }]
+        }]
+      });
+    }
+    if (url === "/api/batches/preview") {
+      return Response.json({
+        totalCombinations: 1,
+        existingCombinations: 1,
+        newCombinations: 0,
+        conflicts: [{ videoId: "video-library-a", videoTitle: "Vídeo guardado", modelId: "model-a", promptId: "prompt-a", promptName: "Prompt A", existingDocuments: 1 }]
+      });
+    }
+    if (url === "/api/batches") {
+      createdPayload = JSON.parse(String(init?.body || "{}"));
+      return Response.json({
+        id: "batch-skipped",
+        status: "completed",
+        source: "library",
+        existingResultPolicy: "skip",
+        concurrencyMode: "automatic",
+        maxConcurrentAnalyses: 4,
+        continueOnError: true,
+        reuseExistingResults: false,
+        videos: [],
+        tasks: [],
+        counts: { videos: 1, videosReady: 1, total: 1, completed: 0, running: 0, queued: 0, failed: 0, cancelled: 0, skipped: 1 },
+        createdAt: "2026-08-14T10:00:00.000Z",
+        startedAt: "2026-08-14T10:00:00.000Z",
+        updatedAt: "2026-08-14T10:00:00.000Z",
+        completedAt: "2026-08-14T10:00:00.000Z"
+      });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+
+  try {
+    render(
+      <BatchProcessingSettings
+        models={[{ id: "model-a", label: "Modelo A", contextTokens: 128_000 }]}
+        favoriteModels={[{ provider: "nanogpt", modelId: "model-a" }]}
+        selectedModel="model-a"
+        isLoadingModels={false}
+      />
+    );
+
+    fireEvent.click(await screen.findByRole("radio", { name: /Vídeos ya procesados/ }));
+    const storedVideo = await screen.findByRole("checkbox", { name: /Vídeo guardado/ });
+    fireEvent.click(storedVideo);
+    fireEvent.click(screen.getByRole("button", { name: "Revisar e iniciar" }));
+
+    const conflictDialog = await screen.findByRole("dialog", { name: "Combinaciones ya procesadas" });
+    assert.match(conflictDialog.textContent || "", /1 de 1/);
+    assert.ok(screen.getByRole("button", { name: "Reprocesar igualmente" }));
+    assert.ok(screen.getByRole("button", { name: "Omitir existentes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    assert.equal((storedVideo as HTMLInputElement).checked, true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Revisar e iniciar" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Omitir existentes" }));
+    await waitFor(() => assert.equal(createdPayload?.existingResultPolicy, "skip"));
+    assert.equal(createdPayload?.source, "library");
+    assert.deepEqual(createdPayload?.libraryVideoIds, ["video-library-a"]);
   } finally {
     globalThis.fetch = originalFetch;
   }

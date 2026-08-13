@@ -6,18 +6,28 @@ import { Button } from "./ui";
 
 export function getBatchCompletionSummary(batch: Batch) {
   const { completed, failed, cancelled, total } = batch.counts;
+  const skipped = batch.counts.skipped || 0;
   if (batch.status === "cancelled") {
     return {
       title: "Lote cancelado",
       tone: "cancelled" as const,
-      message: `El lote se ha cancelado: ${completed} de ${total} documentos completados${failed > 0 ? `, ${failed} con error` : ""}${cancelled > 0 ? ` y ${cancelled} cancelados` : ""}.`
+      message: `El lote se ha cancelado: ${completed} de ${total} documentos completados${skipped > 0 ? `, ${skipped} omitidos` : ""}${failed > 0 ? `, ${failed} con error` : ""}${cancelled > 0 ? ` y ${cancelled} cancelados` : ""}.`
     };
   }
   if (batch.status === "partial" || failed > 0) {
     return {
       title: "Lote terminado con incidencias",
       tone: "warning" as const,
-      message: `Proceso terminado: ${completed} de ${total} documentos completados y ${failed} con error${cancelled > 0 ? `; ${cancelled} cancelados` : ""}.`
+      message: `Proceso terminado: ${completed} de ${total} documentos completados${skipped > 0 ? `, ${skipped} omitidos` : ""} y ${failed} con error${cancelled > 0 ? `; ${cancelled} cancelados` : ""}.`
+    };
+  }
+  if (skipped > 0) {
+    return {
+      title: completed > 0 ? "Lote completado sin duplicados" : "No había documentos nuevos",
+      tone: "success" as const,
+      message: completed > 0
+        ? `Proceso terminado: ${completed} documentos nuevos completados y ${skipped} combinaciones existentes omitidas.`
+        : `No se ha reprocesado ningún documento: las ${skipped} combinaciones seleccionadas ya existían.`
     };
   }
   return {
@@ -61,6 +71,7 @@ export function BatchCompletionDialog({ batch, onClose, onViewDetails }: BatchCo
         <span><strong>{batch.counts.completed}</strong> completados</span>
         <span><strong>{batch.counts.failed}</strong> con error</span>
         <span><strong>{batch.counts.cancelled}</strong> cancelados</span>
+        {batch.counts.skipped ? <span><strong>{batch.counts.skipped}</strong> omitidos</span> : null}
       </div>
     </ConfirmModal>
   );

@@ -41,4 +41,12 @@ test("summarizes successful, partial and cancelled batches without hiding docume
     getBatchCompletionSummary(terminalBatch("cancelled", { completed: 2, cancelled: 3 })).message,
     /2 de 5 documentos completados y 3 cancelados/
   );
+  assert.deepEqual(
+    getBatchCompletionSummary(terminalBatch("completed", { completed: 0, skipped: 5 })),
+    {
+      title: "No había documentos nuevos",
+      tone: "success",
+      message: "No se ha reprocesado ningún documento: las 5 combinaciones seleccionadas ya existían."
+    }
+  );
 });

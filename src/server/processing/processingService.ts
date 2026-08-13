@@ -1,8 +1,15 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { generateText } from "../ai/aiClient";
 import { assertApiKey, getActiveProviderAndModel, getModelContextTokens, readLocalSettings } from "../config/configService";
 import { listModels } from "../config/modelService";
-import { calculateUsageTotals, saveCanonicalTranscript, saveResultRecord, timestampForFilename } from "../files/fileService";
+import {
+  calculateUsageTotals,
+  readResultMetadata,
+  readTranscriptTextForResult,
+  saveCanonicalTranscript,
+  saveResultRecord,
+  timestampForFilename
+} from "../files/fileService";
 import { getPromptById } from "../prompts/promptService";
 import { assertValidYoutubeUrl, getYoutubeTranscript } from "../youtube/transcriptService";
 import {
@@ -155,6 +162,45 @@ export async function prepareVideoForProcessing(input: {
     video.language ? `Idioma: ${video.language}` : undefined
   );
   return { video, transcriptWords, ...canonical };
+}
+
+export async function prepareStoredVideoForProcessing(input: {
+  filename: string;
+  fallbackUrl: string;
+  onProgress?: ProgressReporter;
+}): Promise<PreparedVideo> {
+  input.onProgress?.("Recuperando transcripción guardada (2/6)");
+  const metadata = await readResultMetadata(input.filename);
+  const transcript = await readTranscriptTextForResult(input.filename);
+  const transcriptRef = metadata.transcriptRef;
+  if (!transcriptRef) {
+    throw new AppError("FILE_NOT_FOUND", "El vídeo no conserva una referencia local a su transcripción.", 404);
+  }
+  const url = metadata.videoUrl || input.fallbackUrl;
+  assertValidYoutubeUrl(url);
+  const transcriptWords = metadata.transcriptWords ?? countWords(transcript);
+  const source = metadata.transcriptSource === "official" ? "official" : "automatic";
+  const video: VideoTranscript = {
+    videoId: metadata.videoId,
+    title: metadata.videoTitle || metadata.title,
+    url,
+    transcript,
+    language: metadata.transcriptLanguage,
+    source,
+    channelName: metadata.channelName,
+    durationSeconds: metadata.durationSeconds,
+    durationText: metadata.durationText,
+    uploadDate: metadata.uploadDate,
+    runs: [],
+    cached: true
+  };
+  input.onProgress?.("Transcripción recuperada de la biblioteca (2/6)", video.language ? `Idioma: ${video.language}` : undefined);
+  return {
+    video,
+    transcriptWords,
+    transcriptRef,
+    transcriptHash: metadata.transcriptHash || createHash("sha256").update(transcript).digest("hex")
+  };
 }
 
 export async function processPreparedVideo(input: {

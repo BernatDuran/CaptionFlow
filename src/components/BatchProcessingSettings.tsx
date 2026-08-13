@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Ban,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -14,11 +15,14 @@ import {
   Square,
   Video
 } from "lucide-react";
-import { apiFetch } from "../api/client";
+import { ApiError, apiFetch } from "../api/client";
 import type {
   Batch,
   BatchConcurrencyMode,
+  BatchPreviewResponse,
+  BatchSource,
   BatchTask,
+  ExistingResultPolicy,
   FavoriteModel,
   ModelOption,
   NanoGPTSubscriptionStatus,
@@ -26,6 +30,8 @@ import type {
   PromptSummary
 } from "../api/types";
 import { MAX_BATCH_PROCESSES } from "../shared/batchLimits";
+import { BatchExistingResultsDialog } from "./batches/BatchExistingResultsDialog";
+import { BatchLibrarySelector } from "./batches/BatchLibrarySelector";
 import { Button } from "./ui";
 
 type BatchProcessingSettingsProps = {
@@ -92,7 +98,7 @@ function taskTone(status: BatchTask["status"]) {
   if (status === "completed") return "success";
   if (status === "running") return "active";
   if (status === "error" || status === "blocked") return "danger";
-  if (status === "cancelled") return "muted";
+  if (status === "cancelled" || status === "skipped") return "muted";
   return "waiting";
 }
 
@@ -110,7 +116,9 @@ function statusLabel(status: Batch["status"]) {
 }
 
 export function BatchProcessingSettings({ models, favoriteModels, selectedModel, isLoadingModels, onBatchFinished }: BatchProcessingSettingsProps) {
+  const [batchSource, setBatchSource] = useState<BatchSource>("youtube_urls");
   const [urlsText, setUrlsText] = useState("");
+  const [selectedLibraryVideoIds, setSelectedLibraryVideoIds] = useState<Set<string>>(new Set());
   const [prompts, setPrompts] = useState<PromptSummary[]>([]);
   const [selectedModels, setSelectedModels] = useState<Set<string>>(new Set());
   const [modelQuery, setModelQuery] = useState("");
@@ -118,7 +126,6 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
   const [selectedPrompts, setSelectedPrompts] = useState<Set<string>>(new Set());
   const [concurrencyMode, setConcurrencyMode] = useState<BatchConcurrencyMode>("automatic");
   const [continueOnError, setContinueOnError] = useState(true);
-  const [reuseExistingResults, setReuseExistingResults] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [processingMode, setProcessingMode] = useState<ProcessingMode>({ mode: "idle", manualJobs: 0 });
   const [subscription, setSubscription] = useState<NanoGPTSubscriptionStatus | null>(null);
@@ -128,11 +135,13 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
   const [isActing, setIsActing] = useState(false);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<"start" | "cancel" | null>(null);
+  const [existingResultsPreview, setExistingResultsPreview] = useState<BatchPreviewResponse | null>(null);
   const defaultsInitialized = useRef(false);
   const observedActiveBatchId = useRef<string | undefined>(undefined);
 
   const parsedUrls = useMemo(() => parseBatchUrls(urlsText), [urlsText]);
-  const combinations = parsedUrls.valid.length * selectedModels.size * selectedPrompts.size;
+  const selectedVideoCount = batchSource === "library" ? selectedLibraryVideoIds.size : parsedUrls.valid.length;
+  const combinations = selectedVideoCount * selectedModels.size * selectedPrompts.size;
   const exceedsProcessLimit = combinations > MAX_BATCH_PROCESSES;
   const batchIsActive = Boolean(batch && ACTIVE_BATCH_STATUSES.has(batch.status));
   const favoriteModelIds = useMemo(
@@ -146,7 +155,7 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
       .filter((model) => (!showOnlyFavoriteModels || favoriteModelIds.has(model.id)) && (!query || `${model.label} ${model.id}`.toLocaleLowerCase().includes(query)));
   }, [favoriteModelIds, modelQuery, models, showOnlyFavoriteModels]);
 
-  const observeBatch = useCallback((nextBatch: Batch | null) => {
+  const observeBatch = useCallback((nextBatch: Batch | null, notifyImmediateTerminal = false) => {
     if (!nextBatch) return;
     if (ACTIVE_BATCH_STATUSES.has(nextBatch.status)) {
       observedActiveBatchId.current = nextBatch.id;
@@ -154,6 +163,8 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
     }
     if (observedActiveBatchId.current === nextBatch.id) {
       observedActiveBatchId.current = undefined;
+      onBatchFinished?.(nextBatch);
+    } else if (notifyImmediateTerminal) {
       onBatchFinished?.(nextBatch);
     }
   }, [onBatchFinished]);
@@ -240,30 +251,71 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
     });
   }
 
-  async function startBatch() {
+  function batchRequest(existingResultPolicy?: ExistingResultPolicy) {
+    return {
+      source: batchSource,
+      urls: batchSource === "youtube_urls" ? parsedUrls.valid : [],
+      libraryVideoIds: batchSource === "library" ? [...selectedLibraryVideoIds] : [],
+      modelIds: [...selectedModels],
+      promptIds: [...selectedPrompts],
+      concurrencyMode,
+      continueOnError,
+      reuseExistingResults: false,
+      ...(existingResultPolicy ? { existingResultPolicy } : {})
+    };
+  }
+
+  async function requestStart() {
+    setIsActing(true);
+    setError("");
+    setExistingResultsPreview(null);
+    try {
+      const preview = await apiFetch<BatchPreviewResponse>("/api/batches/preview", {
+        method: "POST",
+        timeoutMs: 30_000,
+        json: batchRequest()
+      });
+      if (preview.existingCombinations > 0) setExistingResultsPreview(preview);
+      else setConfirmation("start");
+    } catch (value) {
+      setError(value instanceof Error ? value.message : "No se pudo revisar el lote.");
+    } finally {
+      setIsActing(false);
+    }
+  }
+
+  async function startBatch(existingResultPolicy: ExistingResultPolicy = "reprocess") {
     setConfirmation(null);
+    setExistingResultsPreview(null);
     setIsActing(true);
     setError("");
     try {
       const created = await apiFetch<Batch>("/api/batches", {
         method: "POST",
         timeoutMs: 30_000,
-        json: {
-          urls: parsedUrls.valid,
-          modelIds: [...selectedModels],
-          promptIds: [...selectedPrompts],
-          concurrencyMode,
-          continueOnError,
-          reuseExistingResults
-        }
+        json: batchRequest(existingResultPolicy)
       });
       setBatch(created);
-      observeBatch(created);
-      setProcessingMode({ mode: "batch", manualJobs: 0, batchId: created.id });
+      const active = ACTIVE_BATCH_STATUSES.has(created.status);
+      observeBatch(created, !active);
+      setProcessingMode(active ? { mode: "batch", manualJobs: 0, batchId: created.id } : { mode: "idle", manualJobs: 0 });
       setShowPlanner(false);
       setExpandedVideos(new Set(created.videos.slice(0, 3).map((video) => video.id)));
     } catch (value) {
-      setError(value instanceof Error ? value.message : "No se pudo iniciar el lote.");
+      if (value instanceof ApiError && value.code === "BATCH_EXISTING_RESULTS_CONFIRMATION_REQUIRED") {
+        try {
+          const preview = await apiFetch<BatchPreviewResponse>("/api/batches/preview", {
+            method: "POST",
+            timeoutMs: 30_000,
+            json: batchRequest()
+          });
+          setExistingResultsPreview(preview);
+        } catch (previewError) {
+          setError(previewError instanceof Error ? previewError.message : "No se pudo revisar el lote.");
+        }
+      } else {
+        setError(value instanceof Error ? value.message : "No se pudo iniciar el lote.");
+      }
       await loadOverview(false).catch(() => undefined);
     } finally {
       setIsActing(false);
@@ -293,9 +345,9 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
   const startDisabled =
     isActing ||
     isLoadingModels ||
-    parsedUrls.valid.length === 0 ||
-    parsedUrls.valid.length > 20 ||
-    parsedUrls.invalid.length > 0 ||
+    selectedVideoCount === 0 ||
+    selectedVideoCount > 20 ||
+    (batchSource === "youtube_urls" && parsedUrls.invalid.length > 0) ||
     selectedModels.size === 0 ||
     selectedPrompts.size === 0 ||
     exceedsProcessLimit ||
@@ -340,21 +392,43 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
 
       {showPlanner ? (
         <div className="batch-planner">
-          <section className="batch-step batch-urls-step">
-            <div className="batch-step-title"><span>1</span><div><strong>Vídeos de YouTube</strong><small>Máximo 20 URL, separadas por comas o saltos de línea.</small></div></div>
-            <textarea
-              aria-label="URLs de YouTube para el lote"
-              rows={5}
-              value={urlsText}
-              onChange={(event) => setUrlsText(event.target.value)}
-              placeholder={"https://youtu.be/...\nhttps://www.youtube.com/watch?v=..."}
-              disabled={batchIsActive}
-            />
-            <div className="batch-url-summary">
-              <span className={parsedUrls.valid.length > 20 ? "is-danger" : ""}>{parsedUrls.valid.length} vídeos únicos</span>
-              {parsedUrls.duplicates ? <span>{parsedUrls.duplicates} duplicados ignorados</span> : null}
-              {parsedUrls.invalid.length ? <span className="is-danger">{parsedUrls.invalid.length} URL no válidas</span> : null}
+          <section className="batch-step batch-source-step">
+            <div className="batch-step-title"><span>1</span><div><strong>Tipo de lote y vídeos</strong><small>Elige vídeos nuevos o vuelve a procesar contenido guardado en CaptionFlow.</small></div></div>
+            <div className="batch-source-options" role="radiogroup" aria-label="Tipo de procesamiento por lotes">
+              <label className={batchSource === "youtube_urls" ? "is-selected" : ""}>
+                <input type="radio" name="batch-source" value="youtube_urls" checked={batchSource === "youtube_urls"} onChange={() => { setBatchSource("youtube_urls"); setError(""); }} disabled={batchIsActive} />
+                <span><strong>Nuevos vídeos de YouTube</strong><small>Pega hasta 20 URL para transcribirlas y procesarlas.</small></span>
+              </label>
+              <label className={batchSource === "library" ? "is-selected" : ""}>
+                <input type="radio" name="batch-source" value="library" checked={batchSource === "library"} onChange={() => { setBatchSource("library"); setError(""); }} disabled={batchIsActive} />
+                <span><strong>Vídeos ya procesados</strong><small>Filtra y selecciona vídeos de la biblioteca para analizarlos de nuevo.</small></span>
+              </label>
             </div>
+
+            {batchSource === "youtube_urls" ? (
+              <div className="batch-urls-step">
+                <textarea
+                  aria-label="URLs de YouTube para el lote"
+                  rows={5}
+                  value={urlsText}
+                  onChange={(event) => setUrlsText(event.target.value)}
+                  placeholder={"https://youtu.be/...\nhttps://www.youtube.com/watch?v=..."}
+                  disabled={batchIsActive}
+                />
+                <div className="batch-url-summary">
+                  <span className={parsedUrls.valid.length > 20 ? "is-danger" : ""}>{parsedUrls.valid.length} vídeos únicos</span>
+                  {parsedUrls.duplicates ? <span>{parsedUrls.duplicates} duplicados ignorados</span> : null}
+                  {parsedUrls.invalid.length ? <span className="is-danger">{parsedUrls.invalid.length} URL no válidas</span> : null}
+                </div>
+              </div>
+            ) : (
+              <BatchLibrarySelector
+                selectedVideoIds={selectedLibraryVideoIds}
+                onChange={setSelectedLibraryVideoIds}
+                onLimitReached={() => setError("Puedes seleccionar un máximo de 20 vídeos por lote.")}
+                disabled={batchIsActive}
+              />
+            )}
           </section>
 
           <div className="batch-selection-grid">
@@ -402,20 +476,19 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
             <div className="batch-execution-options">
               <label><span>Concurrencia</span><select value={concurrencyMode} onChange={(event) => setConcurrencyMode(event.target.value as BatchConcurrencyMode)}><option value="conservative">Conservadora · 2 análisis</option><option value="automatic">Automática · 4 análisis</option><option value="fast">Rápida · 6 análisis</option></select></label>
               <label className="batch-checkbox-option"><input type="checkbox" checked={continueOnError} onChange={(event) => setContinueOnError(event.target.checked)} /><span><strong>Continuar ante errores individuales</strong><small>El resto de combinaciones seguirá procesándose.</small></span></label>
-              <label className="batch-checkbox-option"><input type="checkbox" checked={reuseExistingResults} onChange={(event) => setReuseExistingResults(event.target.checked)} /><span><strong>Reutilizar resultados idénticos</strong><small>Sólo si transcripción, modelo, prompt y parámetros coinciden exactamente.</small></span></label>
               <div className="batch-fixed-rules"><CheckCircle2 size={17} /><span><strong>Transcripción local, completa y reutilizada</strong><small>Sin API de transcripción externa y sin truncamiento.</small></span></div>
             </div>
           </section>
 
           <div className="batch-plan-footer">
             <div className="batch-workload">
-              <strong>{parsedUrls.valid.length} vídeos · {selectedModels.size} modelos · {selectedPrompts.size} prompts</strong>
+              <strong>{selectedVideoCount} vídeos · {selectedModels.size} modelos · {selectedPrompts.size} prompts</strong>
               <span className={exceedsProcessLimit ? "is-danger" : ""}>
                 {combinations} de {MAX_BATCH_PROCESSES} procesos máximos en cola
               </span>
             </div>
-            <Button variant="primary" type="button" disabled={startDisabled} onClick={() => setConfirmation("start")}>
-              {isActing ? <Loader2 className="spin" size={17} /> : <Play size={17} />} Iniciar procesamiento
+            <Button variant="primary" type="button" disabled={startDisabled} onClick={() => void requestStart()}>
+              {isActing ? <Loader2 className="spin" size={17} /> : <Play size={17} />} Revisar e iniciar
             </Button>
           </div>
         </div>
@@ -443,10 +516,20 @@ export function BatchProcessingSettings({ models, favoriteModels, selectedModel,
         <div className="nested-backdrop batch-confirm-backdrop" role="presentation">
           <div className="batch-confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="batch-confirm-title">
             <h3 id="batch-confirm-title">{confirmation === "start" ? "Confirmar procesamiento" : "Cancelar lote"}</h3>
-            <p>{confirmation === "start" ? `¿Quieres poner en cola ${combinations} documentos para ${parsedUrls.valid.length} vídeos?` : "¿Seguro que quieres cancelar el lote? Las tareas completadas se conservarán."}</p>
-            <div><Button type="button" onClick={() => setConfirmation(null)}>Volver</Button><Button variant={confirmation === "start" ? "primary" : "danger"} type="button" onClick={() => confirmation === "start" ? void startBatch() : void runAction("cancel")}>{confirmation === "start" ? "Sí, iniciar" : "Sí, cancelar"}</Button></div>
+            <p>{confirmation === "start" ? `¿Quieres poner en cola ${combinations} documentos para ${selectedVideoCount} vídeos? No se han detectado combinaciones existentes.` : "¿Seguro que quieres cancelar el lote? Las tareas completadas se conservarán."}</p>
+            <div><Button type="button" onClick={() => setConfirmation(null)}>Volver</Button><Button variant={confirmation === "start" ? "primary" : "danger"} type="button" onClick={() => confirmation === "start" ? void startBatch("reprocess") : void runAction("cancel")}>{confirmation === "start" ? "Sí, iniciar" : "Sí, cancelar"}</Button></div>
           </div>
         </div>
+      ) : null}
+
+      {existingResultsPreview ? (
+        <BatchExistingResultsDialog
+          preview={existingResultsPreview}
+          isActing={isActing}
+          onCancel={() => setExistingResultsPreview(null)}
+          onSkip={() => void startBatch("skip")}
+          onReprocess={() => void startBatch("reprocess")}
+        />
       ) : null}
     </div>
   );
@@ -466,7 +549,8 @@ type BatchMonitorProps = {
 
 function BatchMonitor({ batch, expandedVideos, isActing, onToggleVideo, onPause, onResume, onRetry, onCancel, onNewBatch }: BatchMonitorProps) {
   const terminal = !ACTIVE_BATCH_STATUSES.has(batch.status);
-  const resolvedTasks = batch.counts.completed + batch.counts.failed + batch.counts.cancelled;
+  const skipped = batch.counts.skipped || 0;
+  const resolvedTasks = batch.counts.completed + batch.counts.failed + batch.counts.cancelled + skipped;
   const progressTasks = terminal ? resolvedTasks : batch.counts.completed;
   const progress = batch.counts.total > 0 ? Math.round((progressTasks / batch.counts.total) * 100) : 0;
   const estimatedInputTokens = batch.videos.reduce((total, video) => {
@@ -476,7 +560,7 @@ function BatchMonitor({ batch, expandedVideos, isActing, onToggleVideo, onPause,
   return (
     <div className="batch-monitor">
       <div className="batch-monitor-header">
-        <div><span className={`batch-status batch-status-${batch.status}`}>{statusLabel(batch.status)}</span><h3>{batch.counts.completed} de {batch.counts.total} documentos completados</h3><p>Creado el {formatDate(batch.createdAt)}</p></div>
+        <div><span className={`batch-status batch-status-${batch.status}`}>{statusLabel(batch.status)}</span><h3>{batch.counts.completed} completados{skipped ? ` · ${skipped} omitidos` : ""} de {batch.counts.total}</h3><p>Creado el {formatDate(batch.createdAt)}</p></div>
         <div className="batch-monitor-actions">
           {batch.status === "running" ? <Button type="button" disabled={isActing} onClick={onPause}><Pause size={16} /> Pausar</Button> : null}
           {batch.status === "paused" || batch.status === "interrupted" ? <Button variant="primary" type="button" disabled={isActing || Boolean(batch.resumeAt && Date.parse(batch.resumeAt) > Date.now())} onClick={onResume}><Play size={16} /> Reanudar</Button> : null}
@@ -485,7 +569,7 @@ function BatchMonitor({ batch, expandedVideos, isActing, onToggleVideo, onPause,
         </div>
       </div>
       <div className="batch-progress-track"><span style={{ width: `${progress}%` }} /></div>
-      <div className="batch-kpis"><span><strong>{batch.counts.running}</strong> procesando</span><span><strong>{batch.counts.queued}</strong> en cola</span><span><strong>{batch.counts.failed}</strong> incidencias</span><span><strong>{batch.maxConcurrentAnalyses}</strong> concurrentes</span><span><strong>~{estimatedInputTokens.toLocaleString("es")}</strong> tokens de entrada estimados</span></div>
+      <div className="batch-kpis"><span><strong>{batch.counts.running}</strong> procesando</span><span><strong>{batch.counts.queued}</strong> en cola</span>{skipped ? <span><strong>{skipped}</strong> omitidos</span> : null}<span><strong>{batch.counts.failed}</strong> incidencias</span><span><strong>{batch.maxConcurrentAnalyses}</strong> concurrentes</span><span><strong>~{estimatedInputTokens.toLocaleString("es")}</strong> tokens de entrada estimados</span></div>
       {batch.pauseReason ? <div className="batch-pause-reason"><CircleAlert size={17} /><span><strong>{batch.pauseReason}</strong>{batch.resumeAt ? <small>Reanudación disponible: {formatDate(batch.resumeAt)}</small> : null}</span></div> : null}
       <div className="batch-video-list">
         {batch.videos.map((video) => {
@@ -505,7 +589,7 @@ function BatchMonitor({ batch, expandedVideos, isActing, onToggleVideo, onPause,
                 <div className="batch-task-list">
                   {tasks.map((task) => (
                     <div key={task.id} className="batch-task-row">
-                      <span className={`batch-task-indicator is-${taskTone(task.status)}`}>{task.status === "running" ? <Loader2 className="spin" size={14} /> : task.status === "completed" ? <CheckCircle2 size={14} /> : task.status === "error" || task.status === "blocked" ? <CircleAlert size={14} /> : <Clock3 size={14} />}</span>
+                      <span className={`batch-task-indicator is-${taskTone(task.status)}`}>{task.status === "running" ? <Loader2 className="spin" size={14} /> : task.status === "completed" ? <CheckCircle2 size={14} /> : task.status === "skipped" ? <Ban size={14} /> : task.status === "error" || task.status === "blocked" ? <CircleAlert size={14} /> : <Clock3 size={14} />}</span>
                       <span className="batch-task-model" title={task.modelId}>{task.modelLabel}</span>
                       <span className="batch-task-prompt"><FileText size={13} />{task.promptName}</span>
                       <span className="batch-task-step" title={task.error?.message}>{task.error?.message || task.step}</span>

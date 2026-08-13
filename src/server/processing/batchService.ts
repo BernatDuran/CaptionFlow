@@ -1,5 +1,6 @@
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import type { BatchPreviewResponse, BatchSource, ExistingResultPolicy } from "../../api/types";
 import { MAX_BATCH_PROCESSES } from "../../shared/batchLimits";
 import { getApiKey, getRootDir, readLocalSettings } from "../config/configService";
 import { listNanoGPTSubscriptionModels } from "../config/modelService";
@@ -8,9 +9,9 @@ import { listPrompts } from "../prompts/promptService";
 import { atomicWriteJson, readJsonFile } from "../storage/safeStorage";
 import { AppError, type PromptDefinition } from "../types";
 import { listResultHistory, readResultMetadata } from "../files/fileService";
-import { assertValidYoutubeUrl, getYoutubeVideoId } from "../youtube/transcriptService";
 import {
   prepareVideoForProcessing,
+  prepareStoredVideoForProcessing,
   processPreparedVideo,
   type PreparedVideo,
   type ProcessVideoResult
@@ -20,6 +21,12 @@ import {
   getProcessingMode,
   releaseBatchProcessing
 } from "./executionCoordinator";
+import {
+  batchConflictKey,
+  buildBatchPreview,
+  listBatchLibrary,
+  resolveBatchVideos
+} from "./batchLibraryService";
 
 export type BatchConcurrencyMode = "conservative" | "automatic" | "fast";
 export type BatchStatus = "running" | "paused" | "interrupted" | "cancelling" | "completed" | "partial" | "cancelled";
@@ -32,6 +39,7 @@ export type BatchTaskStatus =
   | "error"
   | "blocked"
   | "cancelled"
+  | "skipped"
   | "interrupted";
 
 type BatchError = { code?: string; message: string };
@@ -41,6 +49,8 @@ export type BatchVideoSnapshot = {
   position: number;
   url: string;
   youtubeVideoId?: string;
+  libraryVideoId?: string;
+  sourceFilename?: string;
   status: BatchVideoStatus;
   step: string;
   title?: string;
@@ -76,6 +86,8 @@ export type BatchSnapshot = {
   maxConcurrentAnalyses: number;
   continueOnError: boolean;
   reuseExistingResults: boolean;
+  source?: BatchSource;
+  existingResultPolicy?: ExistingResultPolicy;
   videos: BatchVideoSnapshot[];
   tasks: BatchTaskSnapshot[];
   pauseReason?: string;
@@ -88,11 +100,14 @@ export type BatchSnapshot = {
 
 export type CreateBatchInput = {
   urls: string[];
+  source?: BatchSource;
+  libraryVideoIds?: string[];
   modelIds: string[];
   promptIds: string[];
   concurrencyMode: BatchConcurrencyMode;
   continueOnError?: boolean;
   reuseExistingResults?: boolean;
+  existingResultPolicy?: ExistingResultPolicy;
 };
 
 type StoredBatches = {
@@ -125,7 +140,7 @@ const MAX_SHORT_RATE_LIMIT_RETRIES = 8;
 const PERSIST_DEBOUNCE_MS = 750;
 const PERSIST_RETRY_MS = 3_000;
 const TERMINAL_BATCH_STATUSES = new Set<BatchStatus>(["completed", "partial", "cancelled"]);
-const TERMINAL_TASK_STATUSES = new Set<BatchTaskStatus>(["completed", "error", "blocked", "cancelled"]);
+const TERMINAL_TASK_STATUSES = new Set<BatchTaskStatus>(["completed", "error", "blocked", "cancelled", "skipped"]);
 const DAILY_LIMIT_CODES = new Set(["daily_rpd_limit_exceeded", "daily_usd_limit_exceeded", "subscription_limit_exceeded"]);
 
 function now() {
@@ -231,13 +246,20 @@ function recoverBatch(batch: BatchSnapshot) {
   batch.resumeAt = undefined;
   batch.updatedAt = now();
   for (const video of batch.videos) {
+    const hasPendingTasks = batch.tasks.some(
+      (task) => task.videoId === video.id && !TERMINAL_TASK_STATUSES.has(task.status)
+    );
+    if (!hasPendingTasks) {
+      if (video.status !== "error" && video.status !== "cancelled") video.status = "ready";
+      continue;
+    }
     if (video.status !== "error" && video.status !== "cancelled") {
       video.status = "queued";
       video.step = "Pendiente de recuperar la transcripcion local";
     }
   }
   for (const task of batch.tasks) {
-    if (task.status === "completed" || task.status === "error" || task.status === "blocked" || task.status === "cancelled") continue;
+    if (TERMINAL_TASK_STATUSES.has(task.status)) continue;
     task.status = task.status === "running" ? "interrupted" : "waiting_transcript";
     task.step = task.status === "interrupted" ? "Interrumpido por reinicio" : "Esperando transcripcion";
     task.notBefore = undefined;
@@ -351,11 +373,30 @@ async function runTranscript(batch: BatchSnapshot, video: BatchVideoSnapshot) {
   controllers.set(`video:${video.id}`, controller);
   updateVideo(batch, video, { status: "transcribing", step: "Obteniendo transcripcion local", error: undefined });
   try {
-    const prepared = await prepareVideoForProcessing({
-      youtubeUrl: video.url,
-      signal: controller.signal,
-      onProgress: (step) => updateVideo(batch, video, { step })
-    });
+    let prepared: PreparedVideo;
+    if (video.sourceFilename) {
+      try {
+        prepared = await prepareStoredVideoForProcessing({
+          filename: video.sourceFilename,
+          fallbackUrl: video.url,
+          onProgress: (step) => updateVideo(batch, video, { step })
+        });
+      } catch (error) {
+        if (!(error instanceof AppError) || error.code !== "FILE_NOT_FOUND") throw error;
+        updateVideo(batch, video, { step: "La transcripción histórica no está disponible; recuperando copia local" });
+        prepared = await prepareVideoForProcessing({
+          youtubeUrl: video.url,
+          signal: controller.signal,
+          onProgress: (step) => updateVideo(batch, video, { step })
+        });
+      }
+    } else {
+      prepared = await prepareVideoForProcessing({
+        youtubeUrl: video.url,
+        signal: controller.signal,
+        onProgress: (step) => updateVideo(batch, video, { step })
+      });
+    }
     preparedVideos.set(preparedKey(batch.id, video.id), prepared);
     updateVideo(batch, video, {
       status: "ready",
@@ -670,10 +711,12 @@ function publicBatch(batch: BatchSnapshot) {
     running: batch.tasks.filter((task) => task.status === "running").length,
     queued: batch.tasks.filter((task) => ["waiting_transcript", "queued", "interrupted"].includes(task.status)).length,
     failed: batch.tasks.filter((task) => ["error", "blocked"].includes(task.status)).length,
-    cancelled: batch.tasks.filter((task) => task.status === "cancelled").length
+    cancelled: batch.tasks.filter((task) => task.status === "cancelled").length,
+    skipped: batch.tasks.filter((task) => task.status === "skipped").length
   };
   return {
     ...batch,
+    videos: batch.videos.map(({ sourceFilename: _sourceFilename, ...video }) => video),
     tasks: batch.tasks.map(({ prompt, ...task }) => ({ ...task, promptId: prompt.id, promptName: prompt.name })),
     counts
   };
@@ -714,78 +757,127 @@ async function assertSubscriptionReady() {
   return status;
 }
 
-export async function createBatch(input: CreateBatchInput) {
-  await ensureBatchServiceLoaded();
-  if (activeBatch()) throw new AppError("BATCH_ALREADY_ACTIVE", "Ya hay un lote activo.", 409);
+async function assertBatchProvider() {
   const settings = await readLocalSettings();
   if (settings.activeProvider !== "nanogpt") {
     throw new AppError("BATCH_SUBSCRIPTION_REQUIRED", "El procesamiento por lotes solo esta disponible con NanoGPT activo.", 409);
   }
-  const uniqueVideos = new Map<string, { url: string; youtubeVideoId?: string }>();
-  for (const rawUrl of input.urls) {
-    const url = rawUrl.trim();
-    assertValidYoutubeUrl(url);
-    const youtubeVideoId = getYoutubeVideoId(url);
-    const key = youtubeVideoId || url.toLocaleLowerCase();
-    if (!uniqueVideos.has(key)) uniqueVideos.set(key, { url, youtubeVideoId });
-  }
-  if (uniqueVideos.size === 0 || uniqueVideos.size > MAX_URLS) {
+}
+
+async function resolveBatchPlan(input: CreateBatchInput) {
+  const resolvedVideos = await resolveBatchVideos(input);
+  if (resolvedVideos.length === 0 || resolvedVideos.length > MAX_URLS) {
     throw new AppError("VALIDATION_ERROR", `Introduce entre 1 y ${MAX_URLS} videos unicos.`, 400);
   }
-  const taskCount = uniqueVideos.size * input.modelIds.length * input.promptIds.length;
+  const uniqueModelIds = [...new Set(input.modelIds)];
+  const uniquePromptIds = [...new Set(input.promptIds)];
+  const taskCount = resolvedVideos.length * uniqueModelIds.length * uniquePromptIds.length;
   if (taskCount === 0 || taskCount > MAX_BATCH_TASKS) {
     throw new AppError("VALIDATION_ERROR", `El lote debe contener entre 1 y ${MAX_BATCH_TASKS} procesos en total.`, 400);
   }
-
-  await assertSubscriptionReady();
   const models = await listNanoGPTSubscriptionModels();
   const prompts = await listPrompts();
-  const selectedModels = input.modelIds.map((id) => {
+  const selectedModels = uniqueModelIds.map((id) => {
     const model = models.find((candidate) => candidate.id === id);
     if (!model) throw new AppError("VALIDATION_ERROR", `El modelo ${id} no esta incluido en la suscripcion activa.`, 400);
     return model;
   });
-  const selectedPrompts = input.promptIds.map((id) => {
+  const selectedPrompts = uniquePromptIds.map((id) => {
     const prompt = prompts.find((candidate) => candidate.id === id);
     if (!prompt) throw new AppError("PROMPT_NOT_FOUND", `No se encontro el prompt ${id}.`, 404);
     return { ...prompt };
   });
+  return {
+    resolvedVideos,
+    selectedModels,
+    selectedPrompts,
+    preview: buildBatchPreview(resolvedVideos, selectedModels.map((model) => model.id), selectedPrompts)
+  };
+}
+
+export async function getBatchLibrary() {
+  return listBatchLibrary();
+}
+
+export async function previewBatch(input: CreateBatchInput): Promise<BatchPreviewResponse> {
+  await ensureBatchServiceLoaded();
+  await assertBatchProvider();
+  return (await resolveBatchPlan(input)).preview;
+}
+
+export async function createBatch(input: CreateBatchInput) {
+  await ensureBatchServiceLoaded();
+  if (activeBatch()) throw new AppError("BATCH_ALREADY_ACTIVE", "Ya hay un lote activo.", 409);
+  await assertBatchProvider();
+  await assertSubscriptionReady();
+  const { resolvedVideos, selectedModels, selectedPrompts, preview } = await resolveBatchPlan(input);
+  let existingResultPolicy = input.existingResultPolicy;
+  if (!existingResultPolicy && input.reuseExistingResults) existingResultPolicy = "skip";
+  if (preview.existingCombinations > 0 && !existingResultPolicy) {
+    throw new AppError(
+      "BATCH_EXISTING_RESULTS_CONFIRMATION_REQUIRED",
+      `${preview.existingCombinations} combinaciones ya existen. Confirma si quieres reprocesarlas u omitirlas.`,
+      409
+    );
+  }
+  const effectivePolicy: ExistingResultPolicy = existingResultPolicy || "reprocess";
+  const existingKeys = new Set(preview.conflicts.map((conflict) => batchConflictKey(conflict.videoId, conflict.modelId, conflict.promptId)));
 
   const id = randomUUID();
   const timestamp = now();
-  const videos: BatchVideoSnapshot[] = [...uniqueVideos.values()].map((video, index) => ({
-    id: randomUUID(),
-    position: index + 1,
-    url: video.url,
-    youtubeVideoId: video.youtubeVideoId,
-    status: "queued",
-    step: "En cola para transcripcion local"
-  }));
-  const tasks: BatchTaskSnapshot[] = videos.flatMap((video) =>
-    selectedPrompts.flatMap((prompt) =>
-      selectedModels.map((model) => ({
+  const videoPairs = resolvedVideos.map((resolved, index) => {
+    const snapshot: BatchVideoSnapshot = {
+      id: randomUUID(),
+      position: index + 1,
+      url: resolved.url,
+      youtubeVideoId: resolved.youtubeVideoId,
+      libraryVideoId: resolved.libraryVideoId,
+      sourceFilename: resolved.sourceFilename,
+      title: resolved.title,
+      language: resolved.transcriptLanguage,
+      status: "queued",
+      step: "En cola para transcripcion local"
+    };
+    return { resolved, snapshot };
+  });
+  const videos = videoPairs.map((pair) => pair.snapshot);
+  const tasks: BatchTaskSnapshot[] = videoPairs.flatMap(({ resolved, snapshot: video }) =>
+    selectedPrompts.flatMap((prompt) => selectedModels.map((model) => {
+      const exists = Boolean(resolved.libraryVideoId && existingKeys.has(batchConflictKey(resolved.libraryVideoId, model.id, prompt.id)));
+      const skipped = effectivePolicy === "skip" && exists;
+      return {
         id: randomUUID(),
         videoId: video.id,
         modelId: model.id,
         modelLabel: model.label,
         modelContextTokens: model.limits?.maxInputTokens ?? model.contextTokens ?? null,
         prompt: { ...prompt },
-        status: "waiting_transcript" as const,
-        step: "Esperando transcripcion",
+        status: skipped ? "skipped" as const : "waiting_transcript" as const,
+        step: skipped ? "Omitido: la combinación ya existe" : "Esperando transcripcion",
         attempts: 0,
         rateLimitRetries: 0,
         createdAt: timestamp,
         updatedAt: timestamp
-      }))
-    )
+      };
+    }))
   );
+  for (const video of videos) {
+    const videoTasks = tasks.filter((task) => task.videoId === video.id);
+    if (videoTasks.length > 0 && videoTasks.every((task) => task.status === "skipped")) {
+      video.status = "ready";
+      video.step = "Sin procesar: todas las combinaciones ya existen";
+      video.cached = true;
+    }
+  }
   const batch: BatchSnapshot = {
     id,
     status: "running",
     concurrencyMode: input.concurrencyMode,
     maxConcurrentAnalyses: concurrencyFor(input.concurrencyMode),
     continueOnError: input.continueOnError !== false,
-    reuseExistingResults: input.reuseExistingResults === true,
+    reuseExistingResults: false,
+    source: input.source || "youtube_urls",
+    existingResultPolicy: effectivePolicy,
     videos,
     tasks,
     createdAt: timestamp,
@@ -801,7 +893,8 @@ export async function createBatch(input: CreateBatchInput) {
     batches.set(id, batch);
     schedulePersist(0);
     await flushPersistBatches();
-    drainBatch(batch);
+    const finalization = finishOrDrain(batch);
+    if (finalization) await finalization;
     return publicBatch(batch);
   } catch (error) {
     batches.delete(id);
@@ -914,8 +1007,13 @@ export async function retryFailedBatchTasks(id: string) {
 }
 
 export function validateBatchInput(input: CreateBatchInput) {
-  if (!Array.isArray(input.urls) || input.urls.length === 0 || input.urls.length > MAX_URLS) {
-    throw new AppError("VALIDATION_ERROR", `Introduce entre 1 y ${MAX_URLS} URLs.`, 400);
+  const source = input.source || "youtube_urls";
+  if (source !== "youtube_urls" && source !== "library") {
+    throw new AppError("VALIDATION_ERROR", "El origen del lote no es válido.", 400);
+  }
+  const selectedVideos = source === "library" ? input.libraryVideoIds : input.urls;
+  if (!Array.isArray(selectedVideos) || selectedVideos.length === 0 || selectedVideos.length > MAX_URLS) {
+    throw new AppError("VALIDATION_ERROR", `Selecciona entre 1 y ${MAX_URLS} vídeos.`, 400);
   }
   if (!Array.isArray(input.modelIds) || input.modelIds.length === 0 || input.modelIds.length > MAX_MODELS) {
     throw new AppError("VALIDATION_ERROR", `Selecciona entre 1 y ${MAX_MODELS} modelos.`, 400);
@@ -926,7 +1024,10 @@ export function validateBatchInput(input: CreateBatchInput) {
   if (!["conservative", "automatic", "fast"].includes(input.concurrencyMode)) {
     throw new AppError("VALIDATION_ERROR", "El modo de concurrencia no es valido.", 400);
   }
-  const taskCount = new Set(input.urls).size * new Set(input.modelIds).size * new Set(input.promptIds).size;
+  if (input.existingResultPolicy && !["reprocess", "skip"].includes(input.existingResultPolicy)) {
+    throw new AppError("VALIDATION_ERROR", "La política para resultados existentes no es válida.", 400);
+  }
+  const taskCount = new Set(selectedVideos).size * new Set(input.modelIds).size * new Set(input.promptIds).size;
   if (taskCount > MAX_BATCH_TASKS) {
     throw new AppError("VALIDATION_ERROR", `El lote no puede superar ${MAX_BATCH_TASKS} procesos en total.`, 400);
   }

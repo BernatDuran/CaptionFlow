@@ -109,6 +109,8 @@ export type ProcessingMode = {
 export type BatchConcurrencyMode = "conservative" | "automatic" | "fast";
 export type BatchStatus = "running" | "paused" | "interrupted" | "cancelling" | "completed" | "partial" | "cancelled";
 export type BatchVideoStatus = "queued" | "transcribing" | "ready" | "error" | "cancelled";
+export type BatchSource = "youtube_urls" | "library";
+export type ExistingResultPolicy = "reprocess" | "skip";
 export type BatchTaskStatus =
   | "waiting_transcript"
   | "queued"
@@ -117,6 +119,7 @@ export type BatchTaskStatus =
   | "error"
   | "blocked"
   | "cancelled"
+  | "skipped"
   | "interrupted";
 
 export type BatchVideo = {
@@ -124,6 +127,7 @@ export type BatchVideo = {
   position: number;
   url: string;
   youtubeVideoId?: string;
+  libraryVideoId?: string;
   status: BatchVideoStatus;
   step: string;
   title?: string;
@@ -162,6 +166,7 @@ export type BatchCounts = {
   queued: number;
   failed: number;
   cancelled: number;
+  skipped?: number;
 };
 
 export type Batch = {
@@ -171,6 +176,8 @@ export type Batch = {
   maxConcurrentAnalyses: number;
   continueOnError: boolean;
   reuseExistingResults: boolean;
+  source?: BatchSource;
+  existingResultPolicy?: ExistingResultPolicy;
   videos: BatchVideo[];
   tasks: BatchTask[];
   counts: BatchCounts;
@@ -180,6 +187,23 @@ export type Batch = {
   startedAt: string;
   updatedAt: string;
   completedAt?: string;
+};
+
+export type BatchPreviewConflict = {
+  videoId: string;
+  videoTitle: string;
+  modelId: string;
+  promptId: string;
+  promptName: string;
+  existingDocuments: number;
+  latestProcessedAt?: string;
+};
+
+export type BatchPreviewResponse = {
+  totalCombinations: number;
+  existingCombinations: number;
+  newCombinations: number;
+  conflicts: BatchPreviewConflict[];
 };
 
 export type NanoGPTSubscriptionStatus = {

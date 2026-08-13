@@ -30,8 +30,11 @@ test("recovers an active batch as interrupted and keeps manual processing locked
       maxConcurrentAnalyses: 4,
       continueOnError: true,
       reuseExistingResults: false,
-      videos: [{ id: "video-1", position: 1, url: "https://youtu.be/DpP2tq74gf4", status: "transcribing", step: "Obteniendo" }],
-      tasks: Array.from({ length: 200 }, (_, index) => ({
+      videos: [
+        { id: "video-1", position: 1, url: "https://youtu.be/DpP2tq74gf4", status: "transcribing", step: "Obteniendo" },
+        { id: "video-skipped", position: 2, url: "https://youtu.be/HwYrJTroUGg", status: "ready", step: "Sin procesar: combinación existente" }
+      ],
+      tasks: [...Array.from({ length: 200 }, (_, index) => ({
         id: `task-${index}`,
         videoId: "video-1",
         modelId: "model-a",
@@ -50,7 +53,26 @@ test("recovers an active batch as interrupted and keeps manual processing locked
         attempts: 0,
         createdAt: timestamp,
         updatedAt: timestamp
-      })),
+      })), {
+        id: "task-skipped",
+        videoId: "video-skipped",
+        modelId: "model-a",
+        modelLabel: "Model A",
+        modelContextTokens: 100_000,
+        prompt: {
+          id: "prompt-a",
+          name: "Prompt A",
+          description: "",
+          outputFilenamePrefix: "prompt-a",
+          temperature: 0.3,
+          content: "Prompt"
+        },
+        status: "skipped",
+        step: "Omitido: la combinación ya existe",
+        attempts: 0,
+        createdAt: timestamp,
+        updatedAt: timestamp
+      }],
       createdAt: timestamp,
       startedAt: timestamp,
       updatedAt: timestamp
@@ -67,12 +89,15 @@ test("recovers an active batch as interrupted and keeps manual processing locked
   const current = await getCurrentBatch();
   assert.equal(current.batch?.status, "interrupted");
   assert.equal(current.batch?.videos[0].status, "queued");
+  assert.equal(current.batch?.videos[1].status, "ready");
+  assert.equal(current.batch?.tasks.at(-1)?.status, "skipped");
   assert.deepEqual(getProcessingMode(), { mode: "batch", manualJobs: 0, batchId: "batch-recovery" });
 
   const writesBeforeCancel = getBatchPersistenceWriteCountForTests();
   const cancelled = await cancelBatch("batch-recovery");
   assert.equal(cancelled.status, "cancelled");
   assert.equal(cancelled.counts.cancelled, 200);
+  assert.equal(cancelled.counts.skipped, 1);
   assert.equal(getBatchPersistenceWriteCountForTests() - writesBeforeCancel, 1);
   assert.equal(getProcessingMode().mode, "idle");
 });
@@ -97,6 +122,26 @@ test("validates bounded batch dimensions and known concurrency modes", () => {
   assert.throws(
     () => validateBatchInput({
       urls: Array.from({ length: 20 }, (_, index) => `https://youtu.be/video-${index}`),
+      modelIds: Array.from({ length: 10 }, (_, index) => `model-${index}`),
+      promptIds: ["prompt-a", "prompt-b"],
+      concurrencyMode: "automatic"
+    }),
+    (error: unknown) => error instanceof AppError && error.code === "VALIDATION_ERROR" && /200 procesos/.test(error.message)
+  );
+  assert.doesNotThrow(() => validateBatchInput({
+    source: "library",
+    urls: [],
+    libraryVideoIds: Array.from({ length: 20 }, (_, index) => `stored-video-${index}`),
+    modelIds: Array.from({ length: 10 }, (_, index) => `model-${index}`),
+    promptIds: ["prompt-a"],
+    concurrencyMode: "automatic",
+    existingResultPolicy: "skip"
+  }));
+  assert.throws(
+    () => validateBatchInput({
+      source: "library",
+      urls: [],
+      libraryVideoIds: Array.from({ length: 20 }, (_, index) => `stored-video-${index}`),
       modelIds: Array.from({ length: 10 }, (_, index) => `model-${index}`),
       promptIds: ["prompt-a", "prompt-b"],
       concurrencyMode: "automatic"
