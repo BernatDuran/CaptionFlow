@@ -203,14 +203,14 @@ function finiteNumber(value: unknown) {
 function documentUsage(metadata: Partial<ResultMetadata>) {
   const documentRuns = (metadata.aiRuns || []).filter((run) => run.scope === "document");
   if (!documentRuns.length) return {};
-  const sumAvailable = (key: "inputTokens" | "outputTokens") => {
+  const sumAvailable = (key: "inputTokens" | "outputTokens" | "durationMs") => {
     const values = documentRuns.map((run) => run[key]).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
     return values.length ? values.reduce((total, value) => total + value, 0) : undefined;
   };
   return {
     inputTokens: sumAvailable("inputTokens"),
     outputTokens: sumAvailable("outputTokens"),
-    durationMs: documentRuns.reduce((total, run) => total + (finiteNumber(run.durationMs) || 0), 0)
+    durationMs: sumAvailable("durationMs")
   };
 }
 

@@ -13,6 +13,7 @@ config/local.settings.json
 config/analytics.dashboards.json
 config/*.bak
 output
+outputs/
 transcripts
 results
 *.log

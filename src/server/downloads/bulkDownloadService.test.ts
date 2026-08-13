@@ -145,3 +145,32 @@ test("maps only selected documents into the workbook and keeps the real video id
     documentDurationMs: 74123
   }]);
 });
+
+test("keeps document duration unavailable when no run reports it", () => {
+  const runWithoutDuration = {
+    ...documentRun(1200, 300, 1),
+    durationMs: undefined
+  } as unknown as OperationRun;
+  const records: Array<{ item: HistoryItem; metadata: Partial<ResultMetadata> }> = [{
+    item: historyItem({
+      filename: "without-duration.md",
+      videoTitle: "Vídeo sin duración",
+      videoUrl: "https://youtu.be/no-duration",
+      model: "model/selected",
+      promptName: "Resumen"
+    }),
+    metadata: {
+      videoId: "no-duration",
+      promptId: "prompt-a",
+      aiRuns: [runWithoutDuration]
+    }
+  }];
+  const library = buildBulkDownloadLibraryFromRecords(records, prompts);
+  const workbook = buildMetadataWorkbookData(
+    library.videos,
+    new Set(["without-duration.md"]),
+    new Map(records.map((record) => [record.item.filename, record.metadata]))
+  );
+
+  assert.equal(workbook.documents[0].documentDurationMs, undefined);
+});
